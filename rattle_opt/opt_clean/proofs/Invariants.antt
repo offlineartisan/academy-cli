@@ -1,0 +1,64 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌-◌, ◌≤◌
+from Rattle.academy_cli_opt_clean.crate.given use
+    clean_terminal_opt-given, scan_csi_inter_opt-given, scan_csi_param_opt-given,
+    scan_osc_opt-given
+from Rattle.academy_cli_opt_clean.specs use
+    clean_from, clean_spec, scan_csi_inter, scan_csi_param, scan_osc_body
+from RattleGenerated.Prelude use length, take, ◌++◌, ◌≡◌
+
+abbrev pub scan_csi_param_opt {𝓁} : scan_csi_param_opt-given {𝓁, _}
+scan_csi_param_opt = record {
+  csi_param = λ now.
+    (now.start ≤ now.j)
+    × (now.j ≤ length now.input.now)
+    × (scan_csi_param now.input.now now.j (length now.input.now - now.j)
+       ≡ scan_csi_param now.input.now now.start (length now.input.now - now.start));
+  csi_param-measure = λ now. length now.input - now.j;
+}
+
+abbrev pub scan_csi_inter_opt {𝓁} : scan_csi_inter_opt-given {𝓁, _}
+scan_csi_inter_opt = record {
+  csi_inter = λ now.
+    (now.start ≤ now.j)
+    × (now.j ≤ length now.input.now)
+    × (scan_csi_inter now.input.now now.j (length now.input.now - now.j)
+       ≡ scan_csi_inter now.input.now now.start (length now.input.now - now.start));
+  csi_inter-measure = λ now. length now.input - now.j;
+}
+
+abbrev pub scan_osc_opt {𝓁} : scan_osc_opt-given {𝓁, _}
+scan_osc_opt = record {
+  osc_simd = λ now.
+    (now.start ≤ now.j)
+    × (now.j ≤ length now.input.now)
+    × (scan_osc_body now.input.now now.j (length now.input.now - now.j)
+       ≡ scan_osc_body now.input.now now.start (length now.input.now - now.start));
+  osc_simd-measure = λ now. length now.input - now.j;
+  osc_tail = λ now.
+    (now.start ≤ now.j)
+    × (now.j ≤ length now.input.now)
+    × (scan_osc_body now.input.now now.j (length now.input.now - now.j)
+       ≡ scan_osc_body now.input.now now.start (length now.input.now - now.start));
+  osc_tail-measure = λ now. length now.input - now.j;
+}
+
+abbrev pub clean_terminal_opt {𝓁} : clean_terminal_opt-given {𝓁, _}
+clean_terminal_opt = record {
+  simd = λ now.
+    (now.w ≤ now.i)
+    × (now.i ≤ length now.input.now)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (take now.w now.out.old ++ clean_from now.input.now now.i (length now.input.now - now.i)
+       ≡ clean_spec now.input.now);
+  simd-measure = λ now. length now.input - now.i;
+  tail = λ now.
+    (now.w ≤ now.i)
+    × (now.i ≤ length now.input.now)
+    × (length now.out.old ≡ length now.args.out.old)
+    × (take now.w now.out.old ++ clean_from now.input.now now.i (length now.input.now - now.i)
+       ≡ clean_spec now.input.now);
+  tail-measure = λ now. length now.input - now.i;
+}

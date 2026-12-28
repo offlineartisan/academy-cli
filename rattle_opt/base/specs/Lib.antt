@@ -1,0 +1,122 @@
+from Prim.Native.Nat use min, suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.dsp_core.specs.Ring use rb_queue_buf, rb_queue_head, rb_read_seq
+from Rattle.dsp_core.specs.Schedule use fdl_advance
+from RattleGenerated.Prelude use Bool, List, [], cond, drop, eqb, false, leb, length, ltb, not, take, true, ◌&&◌, ◌++◌, ◌∷◌, ◌≡◌, ◌||◌
+from native.List use get_or
+
+-- ============================================================================
+-- 1. Bounded Tail Capture Specification (Regime A: exact u8 byte sequence)
+-- ============================================================================
+
+-- Exact logical bytes retained after appending `src` to `prev` with cap `cap`.
+-- In native ℕ, `length full - cap` saturates at 0 when `length full ≤ cap`.
+abbrev pub tail_append : List ℕ → List ℕ → ℕ → List ℕ
+tail_append prev src cap =
+    let full = prev ++ src in
+    drop (length full - cap) full
+
+-- Strict eviction predicate: matches `len(r.tail) > half` (exact cap is NOT truncated).
+abbrev pub tail_evicted : ℕ → ℕ → ℕ → Bool
+tail_evicted prev_len src_len cap = ltb cap (prev_len + src_len)
+
+-- Ring-buffer logical read position: 0 while filling (`filled < cap`), `pos` once full.
+abbrev pub ring_read_start : ℕ → ℕ → ℕ → ℕ
+ring_read_start pos filled cap = cond (ltb filled cap) 0 pos
+
+-- Logical byte sequence represented by ring `(buf, pos, filled, cap)`.
+abbrev pub ring_logical : List ℕ → ℕ → ℕ → ℕ → List ℕ
+ring_logical buf pos filled cap =
+    rb_read_seq buf (ring_read_start pos filled cap) filled cap
+
+-- Ring invariant: `0 < cap`, `length buf ≡ cap`, `pos < cap`, `filled ≤ cap`,
+-- and while filling (`filled < cap`), `pos ≡ filled`.
+abbrev pub ring_inv : List ℕ → ℕ → ℕ → ℕ → Type 0
+ring_inv buf pos filled cap =
+    (0 < cap) × (length buf ≡ cap) × (pos < cap) × (filled ≤ cap)
+    × (filled < cap → pos ≡ filled)
+
+-- ============================================================================
+-- 2. Terminal Escape & CR Stripper Specification (Regime A: exact u8 bytes)
+-- Matches Go regexp:
+--   \x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)|\x1b[@-Z\\-_]|\r
+-- ============================================================================
+
+abbrev pub is_csi_param : ℕ → Bool
+is_csi_param b = leb 48 b && leb b 63
+
+abbrev pub is_csi_inter : ℕ → Bool
+is_csi_inter b = leb 32 b && leb b 47
+
+abbrev pub is_csi_final : ℕ → Bool
+is_csi_final b = leb 64 b && leb b 126
+
+-- [@-Z\\-_]: 0x40..=0x5a (64..=90) or 0x5c..=0x5f (92..=95)
+abbrev pub is_esc2 : ℕ → Bool
+is_esc2 b = (leb 64 b && leb b 90) || (leb 92 b && leb b 95)
+
+abbrev pub is_osc_body : ℕ → Bool
+is_osc_body b = not (eqb b 7) && not (eqb b 27)
+
+-- Scan CSI parameter bytes `[0-?]*` starting at `j` with `fuel` steps remaining.
+abbrev pub scan_csi_param : List ℕ → ℕ → ℕ → ℕ
+scan_csi_param _ j zero = j
+scan_csi_param xs j (suc f) =
+    cond (is_csi_param (get_or xs j 0)) (scan_csi_param xs (j + 1) f) j
+
+-- Scan CSI intermediate bytes `[ -/]*` starting at `j` with `fuel` steps remaining.
+abbrev pub scan_csi_inter : List ℕ → ℕ → ℕ → ℕ
+scan_csi_inter _ j zero = j
+scan_csi_inter xs j (suc f) =
+    cond (is_csi_inter (get_or xs j 0)) (scan_csi_inter xs (j + 1) f) j
+
+-- Scan OSC body bytes `[^\x07\x1b]*` starting at `j` with `fuel` steps remaining.
+abbrev pub scan_osc_body : List ℕ → ℕ → ℕ → ℕ
+scan_osc_body _ j zero = j
+scan_osc_body xs j (suc f) =
+    cond (is_osc_body (get_or xs j 0)) (scan_osc_body xs (j + 1) f) j
+
+-- Match CSI `\x1b\[[0-?]*[ -/]*[@-~]` at index `i` (caller checked `xs[i] = 0x1b, xs[i+1] = '['`).
+abbrev pub match_csi_at : List ℕ → ℕ → ℕ
+match_csi_at xs i =
+    let p = scan_csi_param xs (i + 2) (length xs - (i + 2)) in
+    let q = scan_csi_inter xs p (length xs - p) in
+    cond (ltb q (length xs) && is_csi_final (get_or xs q 0)) ((q + 1) - i) 0
+
+-- Match OSC `\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)` at `i`, falling back to 2-byte `\x1b]`
+-- because `]` (0x5d) matches alternative 3 `\x1b[@-Z\\-_]`.
+abbrev pub match_osc_at : List ℕ → ℕ → ℕ
+match_osc_at xs i =
+    let j = scan_osc_body xs (i + 2) (length xs - (i + 2)) in
+    cond (ltb j (length xs) && eqb (get_or xs j 0) 7)
+        ((j + 1) - i)
+        (cond (ltb (j + 1) (length xs) && eqb (get_or xs j 0) 27 && eqb (get_or xs (j + 1) 0) 92)
+            ((j + 2) - i)
+            2)
+
+-- Leftmost-first escape match length at index `i` (0 if literal byte is kept).
+abbrev pub match_escape_at : List ℕ → ℕ → ℕ
+match_escape_at xs i =
+    cond (ltb i (length xs))
+        (let c = get_or xs i 0 in
+         cond (eqb c 13) 1
+             (cond (eqb c 27 && ltb (i + 1) (length xs))
+                 (let nxt = get_or xs (i + 1) 0 in
+                  cond (eqb nxt 91) (match_csi_at xs i)
+                      (cond (eqb nxt 93) (match_osc_at xs i)
+                          (cond (is_esc2 nxt) 2 0)))
+                 0))
+        0
+
+-- Exact clean-terminal output from index `i` with fuel `fuel ≥ length xs - i`.
+abbrev pub clean_from : List ℕ → ℕ → ℕ → List ℕ
+clean_from _ _ zero = []
+clean_from xs i (suc f) =
+    cond (ltb i (length xs))
+        (let skip = match_escape_at xs i in
+         cond (eqb skip 0)
+             (get_or xs i 0 ∷ clean_from xs (i + 1) f)
+             (clean_from xs (i + skip) f))
+        []
+
+abbrev pub clean_spec : List ℕ → List ℕ
+clean_spec xs = clean_from xs 0 (length xs)

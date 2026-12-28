@@ -1,0 +1,311 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! SIMD-accelerated (`core::simd::u8x16`) terminal escape & CR stripper for
+//! `lowleveltv/academy-cli` (`transcript.go` `cleanTerminal`).
+//!
+//! Uses 16-byte SIMD scanning (`dsp_core::load_u8x16`, `simd_eq`, `first_set`,
+//! `dsp_core::store_u8x16`) to copy clean spans in 16-byte vector chunks without
+//! per-byte branching or scalar prefix-copy loops, and SIMD scanning for long
+//! OSC payloads. Proved byte-for-byte identical (Regime A) to `specs.clean_spec`.
+
+use core::simd::prelude::*;
+
+#[inline(always)]
+fn is_csi_param_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_csi_param b }
+{
+    b >= 0x30 && b <= 0x3f
+}
+
+#[inline(always)]
+fn is_csi_inter_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_csi_inter b }
+{
+    b >= 0x20 && b <= 0x2f
+}
+
+#[inline(always)]
+fn is_csi_final_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_csi_final b }
+{
+    b >= 0x40 && b <= 0x7e
+}
+
+#[inline(always)]
+fn is_esc2_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_esc2 b }
+{
+    (b >= 0x40 && b <= 0x5a) || (b >= 0x5c && b <= 0x5f)
+}
+
+#[inline(always)]
+fn scan_csi_param_opt(input: &[u8], start: usize) -> usize
+    requires in_bounds { start ≤ length input.now }
+    ensures exact { result ≡ specs.scan_csi_param input.now start (length input.now - start) }
+    ensures ge_start { start ≤ result }
+    ensures le_len { result ≤ length input.now }
+{
+    let n = input.len();
+    let mut j = start;
+    'csi_param: while j < n && is_csi_param_byte(input[j]) {
+        j += 1;
+    }
+    j
+}
+
+#[inline(always)]
+fn scan_csi_inter_opt(input: &[u8], start: usize) -> usize
+    requires in_bounds { start ≤ length input.now }
+    ensures exact { result ≡ specs.scan_csi_inter input.now start (length input.now - start) }
+    ensures ge_start { start ≤ result }
+    ensures le_len { result ≤ length input.now }
+{
+    let n = input.len();
+    let mut j = start;
+    'csi_inter: while j < n && is_csi_inter_byte(input[j]) {
+        j += 1;
+    }
+    j
+}
+
+#[inline(always)]
+fn scan_osc_opt(input: &[u8], start: usize) -> usize
+    requires in_bounds { start ≤ length input.now }
+    ensures exact { result ≡ specs.scan_osc_body input.now start (length input.now - start) }
+    ensures ge_start { start ≤ result }
+    ensures le_len { result ≤ length input.now }
+{
+    let n = input.len();
+    let bel_v = u8x16::splat(0x07);
+    let esc_v = u8x16::splat(0x1b);
+    let mut j = start;
+    'osc_simd: while n - j >= 16 {
+        let v = dsp_core::load_u8x16(input, j);
+        let hit = v.simd_eq(bel_v) | v.simd_eq(esc_v);
+        match hit.first_set() {
+            None => {
+                j += 16;
+            }
+            Some(k) => {
+                return j + k;
+            }
+        }
+    }
+    'osc_tail: while j < n && input[j] != 0x07 && input[j] != 0x1b {
+        j += 1;
+    }
+    j
+}
+
+#[inline(always)]
+fn match_escape_opt(input: &[u8], i: usize) -> usize
+    requires in_bounds { i < length input.now }
+    ensures exact { result ≡ specs.match_escape_at input.now i }
+    ensures bound { i + result ≤ length input.now }
+{
+    let n = input.len();
+    let c = input[i];
+    if c == 0x0d {
+        return 1;
+    }
+    if c != 0x1b || i + 1 >= n {
+        return 0;
+    }
+    let next = input[i + 1];
+    if next == 0x5b {
+        let p = scan_csi_param_opt(input, i + 2);
+        let q = scan_csi_inter_opt(input, p);
+        if q < n && is_csi_final_byte(input[q]) {
+            return (q + 1) - i;
+        }
+        return 0;
+    }
+    if next == 0x5d {
+        let j = scan_osc_opt(input, i + 2);
+        if j < n && input[j] == 0x07 {
+            return (j + 1) - i;
+        }
+        if j + 1 < n && input[j] == 0x1b && input[j + 1] == 0x5c {
+            return (j + 2) - i;
+        }
+        return 2;
+    }
+    if is_esc2_byte(next) {
+        return 2;
+    }
+    0
+}
+
+/// SIMD-accelerated terminal escape & CR stripper.
+pub fn clean_terminal_opt(input: &[u8], out: &mut [u8]) -> usize
+    requires out_cap { length input.now ≤ length out.old }
+    ensures len_eq { length out.new ≡ length out.old }
+    ensures out_bound { result ≤ length input.now }
+    ensures exact { take result out.new ≡ specs.clean_spec input.now }
+{
+    let n = input.len();
+    let esc_v = u8x16::splat(0x1b);
+    let cr_v = u8x16::splat(0x0d);
+    let mut i = 0;
+    let mut w = 0;
+    'simd: while n - i >= 16 {
+        let v = dsp_core::load_u8x16(input, i);
+        dsp_core::store_u8x16(out, w, v);
+        let hit = v.simd_eq(esc_v) | v.simd_eq(cr_v);
+        match hit.first_set() {
+            None => {
+                w += 16;
+                i += 16;
+            }
+            Some(k) => {
+                w += k;
+                i += k;
+                if input[i] == 0x0d {
+                    i += 1;
+                } else {
+                    let skip = match_escape_opt(input, i);
+                    if skip > 0 {
+                        i += skip;
+                    } else {
+                        w += 1;
+                        i += 1;
+                    }
+                }
+            }
+        }
+    }
+    'tail: while i < n {
+        let skip = match_escape_opt(input, i);
+        if skip > 0 {
+            i += skip;
+        } else {
+            out[w] = input[i];
+            w += 1;
+            i += 1;
+        }
+    }
+    w
+}
+
+#[test]
+fn test_clean_empty_and_short()
+    panics_only_if { ⊤ }
+{
+    let mut out = [0u8; 32];
+    let n0 = clean_terminal_opt(b"", &mut out);
+    assert_eq!(n0, 0);
+
+    let mut out_empty: [u8; 0] = [];
+    let n0b = clean_terminal_opt(b"", &mut out_empty);
+    assert_eq!(n0b, 0);
+
+    let short = b"hello world";
+    let n1 = clean_terminal_opt(short, &mut out);
+    assert_eq!(&out[0..n1], b"hello world");
+
+    let exact16 = b"0123456789abcdef";
+    let mut out16 = [0u8; 16];
+    let n2 = clean_terminal_opt(exact16, &mut out16);
+    assert_eq!(n2, 16);
+    assert_eq!(&out16[0..n2], exact16);
+}
+
+#[test]
+fn test_clean_plain_ascii_simd()
+    panics_only_if { ⊤ }
+{
+    // 85 bytes: exercises 5 consecutive u8x16 None fast-path iterations + 5-byte tail.
+    let src = b"The quick brown fox jumps over the lazy dog. 0123456789 ABCDEFGHIJKLMNOPQRSTUVWXYZ!!!";
+    let mut out = [0u8; 128];
+    let n = clean_terminal_opt(src, &mut out);
+    assert_eq!(n, 85);
+    assert_eq!(&out[0..n], src);
+}
+
+#[test]
+fn test_clean_csi_and_incomplete_csi()
+    panics_only_if { ⊤ }
+{
+    let src = b"0123456789abcdef\x1b[32mgreen\x1b[1;2;3 !p\x1b[?25h\x1b[0m_end";
+    let mut out = [0u8; 128];
+    let n = clean_terminal_opt(src, &mut out);
+    assert_eq!(&out[0..n], b"0123456789abcdefgreen_end");
+
+    // Incomplete CSI at EOF and before another CSI
+    let inc1 = b"prefix_012345678\x1b[123";
+    let n1 = clean_terminal_opt(inc1, &mut out);
+    assert_eq!(&out[0..n1], b"prefix_012345678\x1b[123");
+
+    let inc2 = b"prefix_012345678\x1b[0\x1b[1mX";
+    let n2 = clean_terminal_opt(inc2, &mut out);
+    assert_eq!(&out[0..n2], b"prefix_012345678\x1b[0X");
+
+    let inc3 = b"\x1b[";
+    let n3 = clean_terminal_opt(inc3, &mut out);
+    assert_eq!(&out[0..n3], b"\x1b[");
+}
+
+#[test]
+fn test_clean_osc_bel_st_and_unterminated()
+    panics_only_if { ⊤ }
+{
+    // OSC BEL with long (>16 byte) payload exercising SIMD OSC scanner
+    let bel = b"start_0123456789\x1b]0;a very long window title exceeding 16 bytes\x07after";
+    let mut out = [0u8; 128];
+    let n1 = clean_terminal_opt(bel, &mut out);
+    assert_eq!(&out[0..n1], b"start_0123456789after");
+
+    // OSC ST (\x1b\\) with long payload
+    let st = b"before\x1b]8;;https://example.com/some/long/path/here\x1b\\link\x1b]8;;\x1b\\!";
+    let n2 = clean_terminal_opt(st, &mut out);
+    assert_eq!(&out[0..n2], b"beforelink!");
+
+    // Unterminated OSC falls back to stripping 2-byte \x1b]
+    let unt1 = b"0123456789abcdef\x1b]unterminated_osc_payload";
+    let n3 = clean_terminal_opt(unt1, &mut out);
+    assert_eq!(&out[0..n3], b"0123456789abcdefunterminated_osc_payload");
+
+    // Unterminated OSC followed by a valid CSI
+    let unt2 = b"a\x1b]foo\x1b[31mbar";
+    let n4 = clean_terminal_opt(unt2, &mut out);
+    assert_eq!(&out[0..n4], b"afoobar");
+
+    // Unterminated OSC ending in bare \x1b
+    let unt3 = b"a\x1b]foo\x1b";
+    let n5 = clean_terminal_opt(unt3, &mut out);
+    assert_eq!(&out[0..n5], b"afoo\x1b");
+}
+
+#[test]
+fn test_clean_esc2_crlf_and_trailing_esc()
+    panics_only_if { ⊤ }
+{
+    let mut out = [0u8; 128];
+
+    // 2-byte ESC [@-Z\\-_] stripped; non-matching ESC kept literally
+    let esc2 = b"0123456789abcdef\x1b@\x1bM\x1bZ\x1b\\\x1b^\x1b_\x1b?\x1b \x1b~ok";
+    let n1 = clean_terminal_opt(esc2, &mut out);
+    assert_eq!(&out[0..n1], b"0123456789abcdef\x1b?\x1b \x1b~ok");
+
+    // CRLF and bare CR across SIMD and tail boundaries
+    let crlf = b"line1_0123456789\r\nline2_0123456789\r\n\r\rline3\r";
+    let n2 = clean_terminal_opt(crlf, &mut out);
+    assert_eq!(&out[0..n2], b"line1_0123456789\nline2_0123456789\nline3");
+
+    // Trailing bare \x1b at exact 16-byte SIMD chunk boundary (index 15, Some(15) + skip == 0)
+    let trail_simd = b"0123456789abcde\x1b";
+    let mut out16 = [0u8; 16];
+    let n3 = clean_terminal_opt(trail_simd, &mut out16);
+    assert_eq!(n3, 16);
+    assert_eq!(&out16[0..n3], b"0123456789abcde\x1b");
+
+    // Trailing bare \x1b in scalar tail and single-byte input
+    let trail_tail = b"abc\x1b";
+    let n4 = clean_terminal_opt(trail_tail, &mut out);
+    assert_eq!(&out[0..n4], b"abc\x1b");
+
+    let bare_esc = b"\x1b";
+    let n5 = clean_terminal_opt(bare_esc, &mut out);
+    assert_eq!(&out[0..n5], b"\x1b");
+}

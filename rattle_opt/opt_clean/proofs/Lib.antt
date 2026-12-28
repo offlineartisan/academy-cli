@@ -1,0 +1,439 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub mod CleanLemmas
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.academy_cli_opt_clean.crate.needs use
+    clean_terminal_opt-simd-preserved-goal, clean_terminal_opt-tail-preserved-goal,
+    scan_csi_inter_opt-csi_inter-preserved-goal, scan_csi_inter_opt-returns-clause-exact-goal,
+    scan_csi_param_opt-csi_param-preserved-goal, scan_csi_param_opt-returns-clause-exact-goal,
+    scan_osc_opt-osc_simd-preserved-goal, scan_osc_opt-osc_tail-preserved-goal,
+    scan_osc_opt-returns-clause-exact-goal, scan_osc_opt-returns-in-Some-clause-exact-goal
+from Rattle.academy_cli_opt_clean.crate.proofs.CleanLemmas use
+    clean_from_clean_span, clean_from_step_keep, clean_from_step_skip, mask_or_eq_earlier,
+    mask_or_eq_hit, mask_or_eq_none, scan_csi_inter_done, scan_csi_inter_step_false,
+    scan_csi_inter_step_true, scan_csi_param_done, scan_csi_param_step_false,
+    scan_csi_param_step_true, scan_osc_body_done, scan_osc_body_skip, scan_osc_body_step_false,
+    scan_osc_body_step_true, take_after_store16, take_drop_snoc, take_set_snoc
+from Rattle.academy_cli_opt_clean.specs use
+    clean_from, clean_spec, is_csi_inter, is_csi_param, is_osc_body, match_escape_at,
+    scan_csi_inter, scan_csi_param, scan_osc_body
+from Rattle.core.specs.Lemmas.Auto use auto, with_elements
+from Rattle.core.specs.Lemmas.Numbers.Simd use lanes
+from Rattle.core.specs.Numbers.Simd use any, bools, leading_unset
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use get_or_of_some
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, length, take, true, ◌++◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌||◌
+from native.List use get_or, set
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, with_elements, lanes, append-nil, append_assoc)
+
+-- ============================================================================
+-- 1. `scan_csi_param_opt`
+-- ============================================================================
+
+pub scan_csi_param_opt-csi_param-preserved {𝓁} : scan_csi_param_opt-csi_param-preserved-goal {𝓁}
+scan_csi_param_opt-csi_param-preserved known =
+    let xs = known.args.input.now in
+    let j = known.csi_param.j in
+    let inv = known.csi_param.invariant in
+    let hval : get_or xs j 0 ≡ known.element-input.value =
+        get_or_of_some xs j known.element-input.value 0 known.element-input.is in
+    let hok : is_csi_param (get_or xs j 0) ≡ true =
+        grind_qf only (hval, known.is_csi_param_byte.ensures.value, known.if-is_csi_param_byte.is) in
+    let hstep = scan_csi_param_step_true xs j (length xs)
+        (omega only (known.if-j-n.is, known.len-n.ensures.value)) hok in
+    let heq : scan_csi_param xs known.j.result (length xs - known.j.result)
+              ≡ scan_csi_param xs known.args.start (length xs - known.args.start) =
+        ap (λ k. scan_csi_param xs k (length xs - k)) known.j.is ∙ sym hstep ∙ inv.2 in
+    (omega only (inv.0, known.j.is),
+     omega only (known.if-j-n.is, known.len-n.ensures.value, known.j.is),
+     heq)
+
+pub scan_csi_param_opt-returns-clause-exact {𝓁} : scan_csi_param_opt-returns-clause-exact-goal {𝓁}
+scan_csi_param_opt-returns-clause-exact known =
+    let xs = known.args.input.now in
+    let j = known.csi_param.j in
+    let inv = known.csi_param.invariant in
+    elim known.not-then-j-n.branch [
+      inl way ↦
+        let hdone = scan_csi_param_done xs j (length xs)
+            (omega only (way.if-j-n.is, known.len-n.ensures.value)) in
+        sym hdone ∙ inv.2
+    | inr way ↦
+        let hval : get_or xs j 0 ≡ way.element-input.value =
+            get_or_of_some xs j way.element-input.value 0 way.element-input.is in
+        let hno : is_csi_param (get_or xs j 0) ≡ false =
+            grind_qf only (hval, way.is_csi_param_byte.ensures.value, way.if-is_csi_param_byte.is) in
+        let hdone = scan_csi_param_step_false xs j (length xs)
+            (omega only (way.if-j-n.is, known.len-n.ensures.value)) hno in
+        sym hdone ∙ inv.2
+    ]
+
+-- ============================================================================
+-- 2. `scan_csi_inter_opt`
+-- ============================================================================
+
+pub scan_csi_inter_opt-csi_inter-preserved {𝓁} : scan_csi_inter_opt-csi_inter-preserved-goal {𝓁}
+scan_csi_inter_opt-csi_inter-preserved known =
+    let xs = known.args.input.now in
+    let j = known.csi_inter.j in
+    let inv = known.csi_inter.invariant in
+    let hval : get_or xs j 0 ≡ known.element-input.value =
+        get_or_of_some xs j known.element-input.value 0 known.element-input.is in
+    let hok : is_csi_inter (get_or xs j 0) ≡ true =
+        grind_qf only (hval, known.is_csi_inter_byte.ensures.value, known.if-is_csi_inter_byte.is) in
+    let hstep = scan_csi_inter_step_true xs j (length xs)
+        (omega only (known.if-j-n.is, known.len-n.ensures.value)) hok in
+    let heq : scan_csi_inter xs known.j.result (length xs - known.j.result)
+              ≡ scan_csi_inter xs known.args.start (length xs - known.args.start) =
+        ap (λ k. scan_csi_inter xs k (length xs - k)) known.j.is ∙ sym hstep ∙ inv.2 in
+    (omega only (inv.0, known.j.is),
+     omega only (known.if-j-n.is, known.len-n.ensures.value, known.j.is),
+     heq)
+
+pub scan_csi_inter_opt-returns-clause-exact {𝓁} : scan_csi_inter_opt-returns-clause-exact-goal {𝓁}
+scan_csi_inter_opt-returns-clause-exact known =
+    let xs = known.args.input.now in
+    let j = known.csi_inter.j in
+    let inv = known.csi_inter.invariant in
+    elim known.not-then-j-n.branch [
+      inl way ↦
+        let hdone = scan_csi_inter_done xs j (length xs)
+            (omega only (way.if-j-n.is, known.len-n.ensures.value)) in
+        sym hdone ∙ inv.2
+    | inr way ↦
+        let hval : get_or xs j 0 ≡ way.element-input.value =
+            get_or_of_some xs j way.element-input.value 0 way.element-input.is in
+        let hno : is_csi_inter (get_or xs j 0) ≡ false =
+            grind_qf only (hval, way.is_csi_inter_byte.ensures.value, way.if-is_csi_inter_byte.is) in
+        let hdone = scan_csi_inter_step_false xs j (length xs)
+            (omega only (way.if-j-n.is, known.len-n.ensures.value)) hno in
+        sym hdone ∙ inv.2
+    ]
+
+-- ============================================================================
+-- 3. `scan_osc_opt`
+-- ============================================================================
+
+pub scan_osc_opt-returns-in-Some-clause-exact {𝓁} : scan_osc_opt-returns-in-Some-clause-exact-goal {𝓁}
+scan_osc_opt-returns-in-Some-clause-exact known =
+    let xs = known.args.input.now in
+    let j = known.osc_simd.j in
+    let k = known.in-Some.field-0 in
+    let inv = known.osc_simd.invariant in
+    let v = known.load_u8x16-v.result in
+    let va = known.splat-bel_v.result in
+    let vb = known.splat-esc_v.result in
+    let ma = known.simd_eq.result in
+    let mb = known.simd_eq-2.result in
+    let hit = known.bitor-hit.result in
+    let hk_lt : k < 16 = known.first_set.ensures.fits k known.in-Some.is in
+    let hany : any (bools hit) ≡ true =
+        grind_qf only (known.first_set.ensures.first, known.in-Some.is) in
+    let hk_eq : k ≡ leading_unset (bools hit) =
+        grind_qf only (known.first_set.ensures.first, known.in-Some.is, hany) in
+    let hclean = mask_or_eq_earlier xs v va vb ma mb hit j 7 27 k
+        known.load_u8x16-v.range-length known.splat-bel_v.ensures.value known.splat-esc_v.ensures.value
+        known.simd_eq.ensures.value known.simd_eq-2.ensures.value known.bitor-hit.ensures.value
+        known.load_u8x16-v.ensures.value hk_lt hk_eq in
+    let hskip = scan_osc_body_skip xs k j (length xs)
+        (omega only (known.osc_simd-test.is, known.len-n.ensures.value, inv.1, hk_lt)) hclean in
+    let hhit = mask_or_eq_hit xs v va vb ma mb hit j 7 27 k
+        known.load_u8x16-v.range-length known.splat-bel_v.ensures.value known.splat-esc_v.ensures.value
+        known.simd_eq.ensures.value known.simd_eq-2.ensures.value known.bitor-hit.ensures.value
+        known.load_u8x16-v.ensures.value hany hk_lt hk_eq in
+    let hstop : is_osc_body (get_or xs (j + k) 0) ≡ false = grind_qf only hhit in
+    let hdone = scan_osc_body_step_false xs (j + k) (length xs)
+        (omega only (known.osc_simd-test.is, known.len-n.ensures.value, inv.1, hk_lt)) hstop in
+    sym hdone ∙ sym hskip ∙ inv.2
+
+pub scan_osc_opt-osc_simd-preserved {𝓁} : scan_osc_opt-osc_simd-preserved-goal {𝓁}
+scan_osc_opt-osc_simd-preserved known =
+    let xs = known.args.input.now in
+    let j = known.osc_simd.j in
+    let inv = known.osc_simd.invariant in
+    let v = known.load_u8x16-v.result in
+    let va = known.splat-bel_v.result in
+    let vb = known.splat-esc_v.result in
+    let ma = known.simd_eq.result in
+    let mb = known.simd_eq-2.result in
+    let hit = known.bitor-hit.result in
+    let hnone : any (bools hit) ≡ false =
+        grind_qf only (known.first_set.ensures.first, known.in-None.is) in
+    let hclean = mask_or_eq_none xs v va vb ma mb hit j 7 27
+        known.load_u8x16-v.range-length known.splat-bel_v.ensures.value known.splat-esc_v.ensures.value
+        known.simd_eq.ensures.value known.simd_eq-2.ensures.value known.bitor-hit.ensures.value
+        known.load_u8x16-v.ensures.value hnone in
+    let hskip = scan_osc_body_skip xs 16 j (length xs)
+        (omega only (known.osc_simd-test.is, known.len-n.ensures.value, inv.1)) hclean in
+    let heq : scan_osc_body xs known.j.result (length xs - known.j.result)
+              ≡ scan_osc_body xs known.args.start (length xs - known.args.start) =
+        ap (λ t. scan_osc_body xs t (length xs - t)) known.j.is ∙ sym hskip ∙ inv.2 in
+    (omega only (inv.0, known.j.is),
+     omega only (known.osc_simd-test.is, known.len-n.ensures.value, inv.1, known.j.is),
+     heq)
+
+pub scan_osc_opt-osc_tail-preserved {𝓁} : scan_osc_opt-osc_tail-preserved-goal {𝓁}
+scan_osc_opt-osc_tail-preserved known =
+    let xs = known.args.input.now in
+    let j = known.osc_tail.j in
+    let inv = known.osc_tail.invariant in
+    let hval : get_or xs j 0 ≡ known.element-input.value =
+        get_or_of_some xs j known.element-input.value 0 known.element-input.is in
+    let hok : is_osc_body (get_or xs j 0) ≡ true =
+        grind_qf only (hval, known.if-input-ne7.is, known.if-input-ne27.is) in
+    let hstep = scan_osc_body_step_true xs j (length xs)
+        (omega only (known.if-j-n.is, known.len-n.ensures.value)) hok in
+    let heq : scan_osc_body xs known.j.result (length xs - known.j.result)
+              ≡ scan_osc_body xs known.args.start (length xs - known.args.start) =
+        ap (λ t. scan_osc_body xs t (length xs - t)) known.j.is ∙ sym hstep ∙ inv.2 in
+    (omega only (inv.0, known.j.is),
+     omega only (known.if-j-n.is, known.len-n.ensures.value, known.j.is),
+     heq)
+
+pub scan_osc_opt-returns-clause-exact {𝓁} : scan_osc_opt-returns-clause-exact-goal {𝓁}
+scan_osc_opt-returns-clause-exact known =
+    let xs = known.args.input.now in
+    let j = known.osc_tail.j in
+    let inv = known.osc_tail.invariant in
+    elim known.not-then-j-n.branch [
+      inl way ↦
+        let hdone = scan_osc_body_done xs j (length xs)
+            (omega only (way.if-j-n.is, known.len-n.ensures.value)) in
+        sym hdone ∙ inv.2
+    | inr (inl way) ↦
+        let hval : get_or xs j 0 ≡ way.element-input.value =
+            get_or_of_some xs j way.element-input.value 0 way.element-input.is in
+        let hno : is_osc_body (get_or xs j 0) ≡ false =
+            grind_qf only (hval, way.if-input-ne7.is) in
+        let hdone = scan_osc_body_step_false xs j (length xs)
+            (omega only (way.if-j-n.is, known.len-n.ensures.value)) hno in
+        sym hdone ∙ inv.2
+    | inr (inr way) ↦
+        let hval : get_or xs j 0 ≡ way.element-input.value =
+            get_or_of_some xs j way.element-input.value 0 way.element-input.is in
+        let hno : is_osc_body (get_or xs j 0) ≡ false =
+            grind_qf only (hval, way.if-input-ne27.is) in
+        let hdone = scan_osc_body_step_false xs j (length xs)
+            (omega only (way.if-j-n.is, known.len-n.ensures.value)) hno in
+        sym hdone ∙ inv.2
+    ]
+
+-- ============================================================================
+-- 4. `clean_terminal_opt`
+-- ============================================================================
+
+pub clean_terminal_opt-simd-preserved {𝓁} : clean_terminal_opt-simd-preserved-goal {𝓁}
+clean_terminal_opt-simd-preserved known =
+    let xs = known.args.input.now in
+    let out_old = known.simd.out in
+    let out_new = known.borrow-store_u8x16.new in
+    let i = known.simd.i in
+    let w = known.simd.w in
+    let inv = known.simd.invariant in
+    let v = known.load_u8x16-v.result in
+    let va = known.splat-esc_v.result in
+    let vb = known.splat-cr_v.result in
+    let ma = known.simd_eq.result in
+    let mb = known.simd_eq-2.result in
+    let hit = known.bitor-hit.result in
+    let hi16 : i + 16 ≤ length xs =
+        omega only (known.simd-test.is, known.len-n.ensures.value, inv.1) in
+    let hw16 : w + 16 ≤ length out_old =
+        omega only (inv.0, hi16, known.requires.out_cap, inv.2) in
+    let hlen_new : length out_new ≡ length known.args.out.old =
+        known.store_u8x16.ensures.len ∙ inv.2 in
+    elim known.match-first_set.branch [
+      inl way ↦
+        let hnone : any (bools hit) ≡ false =
+            grind_qf only (known.first_set.ensures.first, way.in-None.is) in
+        let hclean = mask_or_eq_none xs v va vb ma mb hit i 27 13
+            known.load_u8x16-v.range-length known.splat-esc_v.ensures.value known.splat-cr_v.ensures.value
+            known.simd_eq.ensures.value known.simd_eq-2.ensures.value known.bitor-hit.ensures.value
+            known.load_u8x16-v.ensures.value hnone in
+        let hspan = clean_from_clean_span xs 16 i hi16 hclean in
+        let hstore = take_after_store16 out_old out_new v xs w i 16
+            omega hw16 known.store_u8x16.ensures.len hi16
+            known.load_u8x16-v.ensures.value known.store_u8x16.ensures.inside known.store_u8x16.ensures.before in
+        let h_w : known.match-first_set.w ≡ w + 16 = way.w-is ∙ way.w.is in
+        let h_i : known.match-first_set.i ≡ i + 16 = way.i-is ∙ way.i.is in
+        let hexact : take known.match-first_set.w out_new
+                     ++ clean_from xs known.match-first_set.i (length xs - known.match-first_set.i)
+                     ≡ clean_spec xs =
+            ap (λ t. take t out_new ++ clean_from xs known.match-first_set.i (length xs - known.match-first_set.i)) h_w
+            ∙ ap (λ t. take (w + 16) out_new ++ clean_from xs t (length xs - t)) h_i
+            ∙ ap (λ pref. pref ++ clean_from xs (i + 16) (length xs - (i + 16))) hstore
+            ∙ append_assoc (take w out_old) (take 16 (drop i xs)) (clean_from xs (i + 16) (length xs - (i + 16)))
+            ∙ ap (λ rest. take w out_old ++ rest) (sym hspan)
+            ∙ inv.3 in
+        (omega only (inv.0, h_w, h_i),
+         omega only (hi16, h_i),
+         hlen_new,
+         hexact)
+    | inr way ↦
+        let k = way.in-Some.field-0 in
+        let hk_lt : k < 16 = known.first_set.ensures.fits k way.in-Some.is in
+        let hany : any (bools hit) ≡ true =
+            grind_qf only (known.first_set.ensures.first, way.in-Some.is) in
+        let hk_eq : k ≡ leading_unset (bools hit) =
+            grind_qf only (known.first_set.ensures.first, way.in-Some.is, hany) in
+        let hclean = mask_or_eq_earlier xs v va vb ma mb hit i 27 13 k
+            known.load_u8x16-v.range-length known.splat-esc_v.ensures.value known.splat-cr_v.ensures.value
+            known.simd_eq.ensures.value known.simd_eq-2.ensures.value known.bitor-hit.ensures.value
+            known.load_u8x16-v.ensures.value hk_lt hk_eq in
+        let hspan = clean_from_clean_span xs k i (omega only (hi16, hk_lt)) hclean in
+        let h_ik : way.i.result ≡ i + k = way.i.is in
+        let h_wk : way.w.result ≡ w + k = way.w.is in
+        elim way.if-input-eq13.branch [
+          inl crway ↦
+            let hval : get_or xs way.i.result 0 ≡ way.element-input.value =
+                get_or_of_some xs way.i.result way.element-input.value 0 way.element-input.is in
+            let hval_ik : get_or xs (i + k) 0 ≡ 13 =
+                ap (λ idx. get_or xs idx 0) (sym h_ik) ∙ hval ∙ crway.if-input-eq13.is in
+            let hlt_ik : i + k < length xs = omega only (hi16, hk_lt) in
+            let hcr : match_escape_at xs (i + k) ≡ 1 = grind_qf only (hlt_ik, hval_ik) in
+            let hstep = clean_from_step_skip xs (i + k) hlt_ik (omega only hcr) in
+            let hstore = take_after_store16 out_old out_new v xs w i k
+                (omega only hk_lt) hw16 known.store_u8x16.ensures.len hi16
+                known.load_u8x16-v.ensures.value known.store_u8x16.ensures.inside known.store_u8x16.ensures.before in
+            let h_w : known.match-first_set.w ≡ w + k = way.w-is ∙ crway.w-is ∙ h_wk in
+            let h_i : known.match-first_set.i ≡ (i + k) + match_escape_at xs (i + k) =
+                way.i-is ∙ crway.i-is ∙ crway.i-2.is ∙ omega only (h_ik, hcr) in
+            let hexact : take known.match-first_set.w out_new
+                         ++ clean_from xs known.match-first_set.i (length xs - known.match-first_set.i)
+                         ≡ clean_spec xs =
+                ap (λ t. take t out_new ++ clean_from xs known.match-first_set.i (length xs - known.match-first_set.i)) h_w
+                ∙ ap (λ t. take (w + k) out_new ++ clean_from xs t (length xs - t)) h_i
+                ∙ ap (λ rest. take (w + k) out_new ++ rest) (sym hstep)
+                ∙ ap (λ pref. pref ++ clean_from xs (i + k) (length xs - (i + k))) hstore
+                ∙ append_assoc (take w out_old) (take k (drop i xs)) (clean_from xs (i + k) (length xs - (i + k)))
+                ∙ ap (λ rest. take w out_old ++ rest) (sym hspan)
+                ∙ inv.3 in
+            (omega only (inv.0, h_w, h_i),
+             omega only (hlt_ik, hcr, h_i),
+             hlen_new,
+             hexact)
+        | inr escway ↦
+            let hskip_eq : escway.match_escape_opt-skip.result ≡ match_escape_at xs (i + k) =
+                escway.match_escape_opt-skip.ensures.exact ∙ ap (match_escape_at xs) h_ik in
+            elim escway.if-skip-gt0.branch [
+              inl bway ↦
+                let hpos : 0 < match_escape_at xs (i + k) =
+                    omega only (bway.if-skip-gt0.is, hskip_eq) in
+                let hstep = clean_from_step_skip xs (i + k) (omega only (hi16, hk_lt)) hpos in
+                let hstore = take_after_store16 out_old out_new v xs w i k
+                    (omega only hk_lt) hw16 known.store_u8x16.ensures.len hi16
+                    known.load_u8x16-v.ensures.value known.store_u8x16.ensures.inside known.store_u8x16.ensures.before in
+                let h_w : known.match-first_set.w ≡ w + k = way.w-is ∙ escway.w-is ∙ bway.w-is ∙ h_wk in
+                let h_i : known.match-first_set.i ≡ (i + k) + match_escape_at xs (i + k) =
+                    way.i-is ∙ escway.i-is ∙ bway.i-is ∙ bway.i-2.is ∙ omega only (h_ik, hskip_eq) in
+                let hexact : take known.match-first_set.w out_new
+                             ++ clean_from xs known.match-first_set.i (length xs - known.match-first_set.i)
+                             ≡ clean_spec xs =
+                    ap (λ t. take t out_new ++ clean_from xs known.match-first_set.i (length xs - known.match-first_set.i)) h_w
+                    ∙ ap (λ t. take (w + k) out_new ++ clean_from xs t (length xs - t)) h_i
+                    ∙ ap (λ rest. take (w + k) out_new ++ rest) (sym hstep)
+                    ∙ ap (λ pref. pref ++ clean_from xs (i + k) (length xs - (i + k))) hstore
+                    ∙ append_assoc (take w out_old) (take k (drop i xs)) (clean_from xs (i + k) (length xs - (i + k)))
+                    ∙ ap (λ rest. take w out_old ++ rest) (sym hspan)
+                    ∙ inv.3 in
+                (omega only (inv.0, h_w, h_i),
+                 omega only (escway.match_escape_opt-skip.ensures.bound, h_ik, hskip_eq, h_i),
+                 hlen_new,
+                 hexact)
+            | inr bway ↦
+                let hzero : match_escape_at xs (i + k) ≡ 0 =
+                    omega only (bway.if-skip-gt0.is, hskip_eq) in
+                let hstep = clean_from_step_keep xs (i + k) (omega only (hi16, hk_lt)) hzero in
+                let hstore = take_after_store16 out_old out_new v xs w i (k + 1)
+                    (omega only hk_lt) hw16 known.store_u8x16.ensures.len hi16
+                    known.load_u8x16-v.ensures.value known.store_u8x16.ensures.inside known.store_u8x16.ensures.before in
+                let hsnoc = take_drop_snoc xs i k (omega only (hi16, hk_lt)) in
+                let h_w : known.match-first_set.w ≡ w + (k + 1) =
+                    way.w-is ∙ escway.w-is ∙ bway.w-is ∙ bway.w-2.is ∙ omega only h_wk in
+                let h_i : known.match-first_set.i ≡ (i + k) + 1 =
+                    way.i-is ∙ escway.i-is ∙ bway.i-is ∙ bway.i-2.is ∙ omega only h_ik in
+                let rest_k = clean_from xs ((i + k) + 1) (length xs - ((i + k) + 1)) in
+                let hexact : take known.match-first_set.w out_new
+                             ++ clean_from xs known.match-first_set.i (length xs - known.match-first_set.i)
+                             ≡ clean_spec xs =
+                    ap (λ t. take t out_new ++ clean_from xs known.match-first_set.i (length xs - known.match-first_set.i)) h_w
+                    ∙ ap (λ t. take (w + (k + 1)) out_new ++ clean_from xs t (length xs - t)) h_i
+                    ∙ ap (λ pref. pref ++ rest_k) hstore
+                    ∙ append_assoc (take w out_old) (take (k + 1) (drop i xs)) rest_k
+                    ∙ ap (λ p. take w out_old ++ (p ++ rest_k)) (sym hsnoc)
+                    ∙ ap (λ r. take w out_old ++ r)
+                        (append_assoc (take k (drop i xs)) (get_or xs (i + k) 0 ∷ []) rest_k)
+                    ∙ ap (λ r. take w out_old ++ (take k (drop i xs) ++ r)) (sym hstep)
+                    ∙ ap (λ r. take w out_old ++ r) (sym hspan)
+                    ∙ inv.3 in
+                (omega only (inv.0, h_w, h_i),
+                 omega only (hi16, hk_lt, h_i),
+                 hlen_new,
+                 hexact)
+            ]
+        ]
+    ]
+
+pub clean_terminal_opt-tail-preserved {𝓁} : clean_terminal_opt-tail-preserved-goal {𝓁}
+clean_terminal_opt-tail-preserved known =
+    let xs = known.args.input.now in
+    let out = known.tail.out in
+    let i = known.tail.i in
+    let w = known.tail.w in
+    let inv = known.tail.invariant in
+    let hlt : i < length xs = omega only (known.tail-test.is, known.len-n.ensures.value) in
+    let hskip_eq : known.match_escape_opt-skip-2.result ≡ match_escape_at xs i =
+        known.match_escape_opt-skip-2.ensures.exact in
+    elim known.if-skip-gt0-2.branch [
+      inl way ↦
+        let hpos : 0 < match_escape_at xs i = omega only (way.if-skip-gt0-2.is, hskip_eq) in
+        let hstep = clean_from_step_skip xs i hlt hpos in
+        let h_i : known.if-skip-gt0-2.i ≡ i + match_escape_at xs i =
+            way.i-is ∙ way.i.is ∙ omega only hskip_eq in
+        let h_w : known.if-skip-gt0-2.w ≡ w = way.w-is in
+        let h_out : known.if-skip-gt0-2.out ≡ out = way.out-is in
+        let hexact : take known.if-skip-gt0-2.w known.if-skip-gt0-2.out
+                     ++ clean_from xs known.if-skip-gt0-2.i (length xs - known.if-skip-gt0-2.i)
+                     ≡ clean_spec xs =
+            ap (λ o. take known.if-skip-gt0-2.w o ++ clean_from xs known.if-skip-gt0-2.i (length xs - known.if-skip-gt0-2.i)) h_out
+            ∙ ap (λ t. take t out ++ clean_from xs known.if-skip-gt0-2.i (length xs - known.if-skip-gt0-2.i)) h_w
+            ∙ ap (λ t. take w out ++ clean_from xs t (length xs - t)) h_i
+            ∙ ap (λ r. take w out ++ r) (sym hstep)
+            ∙ inv.3 in
+        (omega only (inv.0, h_w, h_i),
+         omega only (known.match_escape_opt-skip-2.ensures.bound, hskip_eq, h_i),
+         ap length h_out ∙ inv.2,
+         hexact)
+    | inr way ↦
+        let hzero : match_escape_at xs i ≡ 0 = omega only (way.if-skip-gt0-2.is, hskip_eq) in
+        let hstep = clean_from_step_keep xs i hlt hzero in
+        let hval : get_or xs i 0 ≡ way.element-input.value =
+            get_or_of_some xs i way.element-input.value 0 way.element-input.is in
+        let hw_lt : w < length out = omega only (inv.0, hlt, known.requires.out_cap, inv.2) in
+        let hsnoc = take_set_snoc out w way.element-input.value hw_lt in
+        let h_w : known.if-skip-gt0-2.w ≡ w + 1 = way.w-is ∙ way.w.is in
+        let h_i : known.if-skip-gt0-2.i ≡ i + 1 = way.i-is ∙ way.i.is in
+        let h_out : known.if-skip-gt0-2.out ≡ set out w way.element-input.value = way.out-is in
+        let rest_i = clean_from xs (i + 1) (length xs - (i + 1)) in
+        let hexact : take known.if-skip-gt0-2.w known.if-skip-gt0-2.out
+                     ++ clean_from xs known.if-skip-gt0-2.i (length xs - known.if-skip-gt0-2.i)
+                     ≡ clean_spec xs =
+            ap (λ o. take known.if-skip-gt0-2.w o ++ clean_from xs known.if-skip-gt0-2.i (length xs - known.if-skip-gt0-2.i)) h_out
+            ∙ ap (λ t. take t (set out w way.element-input.value) ++ clean_from xs known.if-skip-gt0-2.i (length xs - known.if-skip-gt0-2.i)) h_w
+            ∙ ap (λ t. take (w + 1) (set out w way.element-input.value) ++ clean_from xs t (length xs - t)) h_i
+            ∙ ap (λ p. p ++ rest_i) hsnoc
+            ∙ append_assoc (take w out) (way.element-input.value ∷ []) rest_i
+            ∙ ap (λ b. take w out ++ (b ∷ rest_i)) (sym hval)
+            ∙ ap (λ r. take w out ++ r) (sym hstep)
+            ∙ inv.3 in
+        (omega only (inv.0, h_w, h_i),
+         omega only (hlt, h_i),
+         known.if-skip-gt0-2.out-keeps_length ∙ inv.2,
+         hexact)
+    ]

@@ -1,0 +1,5 @@
+-- Re-export the shared clean-terminal specification from `academy_cli_base`
+-- so `base` and `opt_clean` prove against the exact same spec with zero duplicates.
+pub from Rattle.academy_cli_base.specs use
+    clean_from, clean_spec, is_csi_final, is_csi_inter, is_csi_param, is_esc2, is_osc_body,
+    match_csi_at, match_escape_at, match_osc_at, scan_csi_inter, scan_csi_param, scan_osc_body

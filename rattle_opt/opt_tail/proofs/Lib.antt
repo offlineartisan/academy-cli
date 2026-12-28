@@ -1,0 +1,512 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use min, suc, zero
+from Rattle.academy_cli_base.specs use
+    ring_inv, ring_logical, ring_read_start, tail_append, tail_evicted
+from Rattle.academy_cli_opt_tail.crate.needs use
+    tail_ring_read_opt-returns-clause-exact-goal,
+    tail_ring_write_opt-returns-clause-exact-goal,
+    tail_ring_write_opt-returns-then-slen-cap-clause-exact-goal
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.dsp_core.specs.Lemmas.RingAlgebra use
+    rb_queue_buf_get_le, rb_queue_buf_len, rb_read_seq_get, rb_read_seq_len,
+    two_seg_write_eq_queue_buf
+from Rattle.dsp_core.specs.Ring use rb_queue_buf, rb_read_seq
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, false, length, ltb, refl, take, true, ℕ,
+    ◌%◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌
+from native.List use elements, ext_get_or, get_or, lengths
+from native.Nat use add-mod_right, mod-add-mod, mod-eq-sub-mod, mod-eq_of_lt, mod-lt, mod_self
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌
+
+pub ruleset default_tactic = (auto, elements, lengths, append-nil, append_assoc)
+
+-- Reading `n ≤ cap` bytes from offset `0` in a `cap`-byte ring equals `take n buf`.
+pub rb_read_seq_zero_eq_take :
+    (buf : List ℕ) (n cap : ℕ)
+    → 0 < cap → length buf ≡ cap → n ≤ cap
+    → rb_read_seq buf 0 n cap ≡ take n buf
+rb_read_seq_zero_eq_take buf n cap hcap hlen hn =
+    let lhs = rb_read_seq buf 0 n cap in
+    let rhs = take n buf in
+    let hl : length lhs ≡ n = rb_read_seq_len buf 0 n cap in
+    let hr : length rhs ≡ n = grind only (lengths, hlen, hn) in
+    ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ i hi.
+        let hi_n : i < n = omega only (hl, hi) in
+        let hget = rb_read_seq_get buf 0 n cap i hcap hcap hi_n in
+        let hidx : (0 + i) % cap ≡ i =
+            ap (λ x. x % cap) omega ∙ mod-eq_of_lt (omega only (hi_n, hn)) in
+        hget ∙ ap (λ x. get_or buf x 0) hidx ∙ grind only (elements, lengths, hlen, hn, hi_n))
+
+-- Reading all `cap` bytes from offset `pos < cap` equals `drop pos buf ++ take pos buf`.
+pub rb_read_seq_full_eq_wrap :
+    (buf : List ℕ) (pos cap : ℕ)
+    → 0 < cap → length buf ≡ cap → pos < cap
+    → rb_read_seq buf pos cap cap ≡ drop pos buf ++ take pos buf
+rb_read_seq_full_eq_wrap buf pos cap hcap hlen hpos =
+    let lhs = rb_read_seq buf pos cap cap in
+    let rhs = drop pos buf ++ take pos buf in
+    let hl : length lhs ≡ cap = rb_read_seq_len buf pos cap cap in
+    let hr : length rhs ≡ cap = grind only (lengths, hlen, hpos) in
+    ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ i hi.
+        let hi_cap : i < cap = omega only (hl, hi) in
+        let hget = rb_read_seq_get buf pos cap cap i hcap hpos hi_cap in
+        let hsplit : (i < cap - pos) ⊎ (cap - pos ≤ i) = omega in
+        elim hsplit
+          [ inl h1 ↦
+              let hidx : (pos + i) % cap ≡ pos + i =
+                  mod-eq_of_lt (omega only (h1, hpos)) in
+              hget ∙ ap (λ x. get_or buf x 0) hidx
+                  ∙ grind only (elements, lengths, hlen, hpos, h1)
+          | inr h2 ↦
+              let hge : cap ≤ pos + i = omega only (h2, hpos) in
+              let hidx : (pos + i) % cap ≡ pos + i - cap =
+                  mod-eq-sub-mod hge ∙ mod-eq_of_lt (omega only (h2, hi_cap, hpos)) in
+              hget ∙ ap (λ x. get_or buf x 0) hidx
+                  ∙ grind only (elements, lengths, hlen, hpos, h2, hi_cap)
+          ])
+
+-- Circular distance from `(s + b) % cap` to `(s + a) % cap` modulo `cap`.
+pub mod_circ_dist :
+    (s a b cap : ℕ)
+    → 0 < cap → a < cap → b < cap
+    → ((s + a) % cap + cap - (s + b) % cap) % cap
+      ≡ cond (ltb a b) (cap - (b - a)) (a - b)
+mod_circ_dist s a b cap hcap ha hb =
+    let s0 = s % cap in
+    let hs0 : s0 < cap = mod-lt s hcap in
+    let hma : (s + a) % cap ≡ (s0 + a) % cap = sym (mod-add-mod s cap a) in
+    let hmb : (s + b) % cap ≡ (s0 + b) % cap = sym (mod-add-mod s cap b) in
+    let hred : ((s + a) % cap + cap - (s + b) % cap) % cap
+               ≡ ((s0 + a) % cap + cap - (s0 + b) % cap) % cap =
+        ap (λ x. (x + cap - (s + b) % cap) % cap) hma
+            ∙ ap (λ y. ((s0 + a) % cap + cap - y) % cap) hmb in
+    let hca : (s0 + a < cap) ⊎ (cap ≤ s0 + a) = omega in
+    let hcb : (s0 + b < cap) ⊎ (cap ≤ s0 + b) = omega in
+    let hab : (a < b) ⊎ (b ≤ a) = omega in
+    let hcore : ((s0 + a) % cap + cap - (s0 + b) % cap) % cap
+                ≡ cond (ltb a b) (cap - (b - a)) (a - b) =
+        elim hca
+          [ inl ha1 ↦
+              let ema : (s0 + a) % cap ≡ s0 + a = mod-eq_of_lt ha1 in
+              elim hcb
+                [ inl hb1 ↦
+                    let emb : (s0 + b) % cap ≡ s0 + b = mod-eq_of_lt hb1 in
+                    let e0 : ((s0 + a) % cap + cap - (s0 + b) % cap) % cap
+                             ≡ (a + cap - b) % cap =
+                        ap (λ x. (x + cap - (s0 + b) % cap) % cap) ema
+                            ∙ ap (λ y. (s0 + a + cap - y) % cap) emb
+                            ∙ ap (λ z. z % cap) (omega only (ha1, hb1)) in
+                    elim hab
+                      [ inl hlt ↦
+                          e0 ∙ mod-eq_of_lt (omega only (hlt, ha, hb))
+                              ∙ grind only (hlt, ha, hb)
+                      | inr hge ↦
+                          e0 ∙ ap (λ z. z % cap) (omega only (hge, ha, hb))
+                              ∙ add-mod_right (a - b) cap
+                              ∙ mod-eq_of_lt (omega only (hge, ha))
+                              ∙ grind only (hge)
+                      ]
+                | inr hb2 ↦
+                    let emb : (s0 + b) % cap ≡ s0 + b - cap =
+                        mod-eq-sub-mod hb2 ∙ mod-eq_of_lt (omega only (hs0, hb, hb2)) in
+                    let hlt : a < b = omega only (ha1, hb2) in
+                    ap (λ x. (x + cap - (s0 + b) % cap) % cap) ema
+                        ∙ ap (λ y. (s0 + a + cap - y) % cap) emb
+                        ∙ ap (λ z. z % cap) (omega only (ha1, hb2, hb))
+                        ∙ add-mod_right (cap - (b - a)) cap
+                        ∙ mod-eq_of_lt (omega only (hlt, ha, hb))
+                        ∙ grind only (hlt)
+                ]
+          | inr ha2 ↦
+              let ema : (s0 + a) % cap ≡ s0 + a - cap =
+                  mod-eq-sub-mod ha2 ∙ mod-eq_of_lt (omega only (hs0, ha, ha2)) in
+              elim hcb
+                [ inl hb1 ↦
+                    let emb : (s0 + b) % cap ≡ s0 + b = mod-eq_of_lt hb1 in
+                    let hge : b ≤ a = omega only (ha2, hb1) in
+                    let hdiff : s0 + a - cap + cap - (s0 + b) ≡ a - b = omega only (ha2, hb1) in
+                    ap (λ x. (x + cap - (s0 + b) % cap) % cap) ema
+                        ∙ ap (λ y. (s0 + a - cap + cap - y) % cap) emb
+                        ∙ ap (λ z. z % cap) hdiff
+                        ∙ mod-eq_of_lt (omega only (hge, ha))
+                        ∙ grind only (hge)
+                | inr hb2 ↦
+                    let emb : (s0 + b) % cap ≡ s0 + b - cap =
+                        mod-eq-sub-mod hb2 ∙ mod-eq_of_lt (omega only (hs0, hb, hb2)) in
+                    let e0 : ((s0 + a) % cap + cap - (s0 + b) % cap) % cap
+                             ≡ (a + cap - b) % cap =
+                        ap (λ x. (x + cap - (s0 + b) % cap) % cap) ema
+                            ∙ ap (λ y. (s0 + a - cap + cap - y) % cap) emb
+                            ∙ ap (λ z. z % cap) (omega only (ha2, hb2, hs0, ha, hb)) in
+                    elim hab
+                      [ inl hlt ↦
+                          e0 ∙ mod-eq_of_lt (omega only (hlt, ha, hb))
+                              ∙ grind only (hlt, ha, hb)
+                      | inr hge ↦
+                          e0 ∙ ap (λ z. z % cap) (omega only (hge, ha, hb))
+                              ∙ add-mod_right (a - b) cap
+                              ∙ mod-eq_of_lt (omega only (hge, ha))
+                              ∙ grind only (hge)
+                      ]
+                ]
+          ] in
+    hred ∙ hcore
+
+-- Exact Regime A equivalence between `dsp_core` sequential ring write `rb_queue_buf`
+-- and `tail_append` on logical views when `length src < cap`.
+pub ring_queue_eq_tail_append :
+    (buf src : List ℕ) (pos filled cap : ℕ)
+    → 0 < cap → length buf ≡ cap → pos < cap → filled ≤ cap
+    → (filled < cap → pos ≡ filled)
+    → length src < cap
+    → ring_logical (rb_queue_buf buf pos src cap) ((pos + length src) % cap) (min (filled + length src) cap) cap
+      ≡ tail_append (ring_logical buf pos filled cap) src cap
+ring_queue_eq_tail_append buf [] pos filled cap hcap hlen hpos hfle _ _ =
+    let hpos0 : (pos + 0) % cap ≡ pos =
+        ap (λ x. x % cap) omega ∙ mod-eq_of_lt hpos in
+    let hmin0 : min (filled + 0) cap ≡ filled = grind only (hfle) in
+    let old = ring_logical buf pos filled cap in
+    let hold_len : length old ≡ filled = rb_read_seq_len buf (ring_read_start pos filled cap) filled cap in
+    let hdrop0 : length (old ++ []) - cap ≡ 0 = grind only (lengths, hold_len, hfle) in
+    let hrhs : tail_append old [] cap ≡ old =
+        ap (λ n. drop n (old ++ [])) hdrop0 ∙ append-nil old in
+    ap (λ p. ring_logical buf p (min (filled + 0) cap) cap) hpos0
+        ∙ ap (λ f. ring_logical buf pos f cap) hmin0
+        ∙ sym hrhs
+ring_queue_eq_tail_append buf (b ∷ rest) pos filled cap hcap hlen hpos hfle hfp hslen =
+    let src = b ∷ rest in
+    let slen = length src in
+    let hslen_pos : 0 < slen = omega in
+    let new_buf = rb_queue_buf buf pos src cap in
+    let new_pos = (pos + slen) % cap in
+    let new_filled = min (filled + slen) cap in
+    let start = ring_read_start pos filled cap in
+    let start' = ring_read_start new_pos new_filled cap in
+    let drop_cnt = filled + slen - cap in
+    let kept_old = filled - drop_cnt in
+    let hnew_pos_lt : new_pos < cap = mod-lt (pos + slen) hcap in
+    let hstart_lt : start < cap = grind only (hcap, hpos) in
+    let hstart'_lt : start' < cap = grind only (hcap, hnew_pos_lt) in
+    let hnew_buf_len : length new_buf ≡ cap = rb_queue_buf_len buf pos src cap ∙ hlen in
+    let hpos_eq : pos ≡ (start + filled) % cap =
+        let hfc : (filled < cap) ⊎ (filled ≡ cap) = omega only (hfle) in
+        elim hfc
+          [ inl hflt ↦
+              let hp : pos ≡ filled = hfp hflt in
+              let hs0 : start ≡ 0 = grind only (hflt) in
+              hp ∙ sym (ap (λ s. (s + filled) % cap) hs0 ∙ ap (λ x. x % cap) omega ∙ mod-eq_of_lt hflt)
+          | inr hfeq ↦
+              let hs : start ≡ pos = grind only (hfeq) in
+              sym (ap (λ s. (s + filled) % cap) hs ∙ ap (λ f. (pos + f) % cap) hfeq
+                  ∙ add-mod_right pos cap ∙ mod-eq_of_lt hpos)
+          ] in
+    let hstart'_eq : start' ≡ (start + drop_cnt) % cap =
+        let hsum : (filled + slen < cap) ⊎ (cap ≤ filled + slen) = omega in
+        elim hsum
+          [ inl hlt ↦
+              let hnf_lt : new_filled < cap = grind only (hlt) in
+              let hflt : filled < cap = omega only (hlt) in
+              let hs'0 : start' ≡ 0 = grind only (hnf_lt) in
+              let hs0 : start ≡ 0 = grind only (hflt) in
+              let hd0 : drop_cnt ≡ 0 = omega only (hlt) in
+              hs'0 ∙ sym (ap (λ s. (s + drop_cnt) % cap) hs0 ∙ ap (λ d. (0 + d) % cap) hd0
+                  ∙ mod-eq_of_lt hcap)
+          | inr hge ↦
+              let hnf_eq : new_filled ≡ cap = grind only (hge) in
+              let hs' : start' ≡ new_pos = grind only (hnf_eq) in
+              let hfc : (filled < cap) ⊎ (filled ≡ cap) = omega only (hfle) in
+              elim hfc
+                [ inl hflt ↦
+                    let hp : pos ≡ filled = hfp hflt in
+                    let hs0 : start ≡ 0 = grind only (hflt) in
+                    let hge_p : cap ≤ pos + slen = omega only (hge, hp) in
+                    let hmod : new_pos ≡ (0 + drop_cnt) % cap =
+                        mod-eq-sub-mod hge_p ∙ ap (λ x. x % cap) (omega only (hp, hge)) in
+                    hs' ∙ hmod ∙ sym (ap (λ s. (s + drop_cnt) % cap) hs0)
+                | inr hfeq ↦
+                    let hs : start ≡ pos = grind only (hfeq) in
+                    let hd : drop_cnt ≡ slen = omega only (hfeq) in
+                    hs' ∙ sym (ap (λ s. (s + drop_cnt) % cap) hs ∙ ap (λ d. (pos + d) % cap) hd)
+                ]
+          ] in
+    let hpos_from_start' : pos ≡ (start' + kept_old) % cap =
+        let hsum_f : drop_cnt + kept_old ≡ filled = omega only (hslen, hfle) in
+        hpos_eq
+            ∙ ap (λ f. (start + f) % cap) (sym hsum_f)
+            ∙ ap (λ x. x % cap) omega
+            ∙ sym (mod-add-mod (start + drop_cnt) cap kept_old)
+            ∙ ap (λ s. (s + kept_old) % cap) (sym hstart'_eq) in
+    let lhs = ring_logical new_buf new_pos new_filled cap in
+    let rhs = tail_append (ring_logical buf pos filled cap) src cap in
+    let hold_len : length (ring_logical buf pos filled cap) ≡ filled =
+        rb_read_seq_len buf start filled cap in
+    let hnf_sum : new_filled ≡ kept_old + slen = grind only (hslen, hfle) in
+    let hl : length lhs ≡ new_filled = rb_read_seq_len new_buf start' new_filled cap in
+    let hr : length rhs ≡ new_filled = grind only (lengths, hold_len, hfle, hslen) in
+    ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ i hi.
+        let hi_nf : i < new_filled = omega only (hl, hi) in
+        let hi_cap : i < cap = grind only (hi_nf) in
+        let hkept_lt : kept_old < cap = omega only (hnf_sum, hslen_pos, hi_cap, hi_nf) in
+        let j = (start' + i) % cap in
+        let hj_cap : j < cap = mod-lt (start' + i) hcap in
+        let hj_start : j ≡ (start + (drop_cnt + i)) % cap =
+            ap (λ s. (s + i) % cap) hstart'_eq
+                ∙ mod-add-mod (start + drop_cnt) cap i
+                ∙ ap (λ x. x % cap) omega in
+        let hread_lhs : get_or lhs i 0 ≡ get_or new_buf j 0 =
+            rb_read_seq_get new_buf start' new_filled cap i hcap hstart'_lt hi_nf in
+        let hq = rb_queue_buf_get_le buf pos src cap j hcap hlen hpos hj_cap (omega only (hslen)) in
+        let hdist : (j + cap - pos) % cap ≡ cond (ltb i kept_old) (cap - (kept_old - i)) (i - kept_old) =
+            ap (λ p. (j + cap - p) % cap) hpos_from_start'
+                ∙ mod_circ_dist start' i kept_old cap hcap hi_cap hkept_lt in
+        let hsplit : (i < kept_old) ⊎ (kept_old ≤ i) = omega in
+        elim hsplit
+          [ inl hlt ↦
+              let hd_ge : slen ≤ (j + cap - pos) % cap =
+                  grind only (hdist, hlt, hnf_sum, hi_cap, hi_nf) in
+              let hq_old : get_or new_buf j 0 ≡ get_or buf j 0 =
+                  hq ∙ grind only (hd_ge) in
+              let hdi_lt : drop_cnt + i < filled = omega only (hlt, hslen, hfle) in
+              let hold_get : get_or (ring_logical buf pos filled cap) (drop_cnt + i) 0 ≡ get_or buf j 0 =
+                  rb_read_seq_get buf start filled cap (drop_cnt + i) hcap hstart_lt hdi_lt
+                      ∙ ap (λ x. get_or buf x 0) (sym hj_start) in
+              let hrhs_get : get_or rhs i 0 ≡ get_or (ring_logical buf pos filled cap) (drop_cnt + i) 0 =
+                  grind only (elements, lengths, hold_len, hdi_lt) in
+              hread_lhs ∙ hq_old ∙ sym hold_get ∙ sym hrhs_get
+          | inr hge ↦
+              let hd_eq : (j + cap - pos) % cap ≡ i - kept_old =
+                  grind only (hdist, hge) in
+              let hd_lt : i - kept_old < slen = omega only (hge, hi_nf, hnf_sum) in
+              let hq_src : get_or new_buf j 0 ≡ get_or src (i - kept_old) 0 =
+                  hq ∙ grind only (hd_eq, hd_lt) in
+              let hdi_eq : drop_cnt + i ≡ filled + (i - kept_old) =
+                  omega only (hge, hslen, hfle) in
+              let hrhs_get : get_or rhs i 0 ≡ get_or src (i - kept_old) 0 =
+                  grind only (elements, lengths, hold_len, hdi_eq, hd_lt) in
+              hread_lhs ∙ hq_src ∙ sym hrhs_get
+          ])
+
+pub tail_ring_write_opt-returns-then-slen-cap-clause-exact {𝓁} :
+    tail_ring_write_opt-returns-then-slen-cap-clause-exact-goal {𝓁}
+tail_ring_write_opt-returns-then-slen-cap-clause-exact known =
+    let cap = known.len-cap.result in
+    let slen = known.len-slen.result in
+    let buf0 = known.args.buf.old in
+    let buf_new = known.args.buf.new in
+    let pos = known.args.pos in
+    let filled = known.args.filled in
+    let src = known.args.src.now in
+    let hcap_eq : cap ≡ length buf0 = known.len-cap.ensures.value in
+    let hslen_eq : slen ≡ length src = known.len-slen.ensures.value in
+    let hbuf_new : buf_new ≡ drop (slen - cap) src =
+        known.end-buf ∙ known.copy_from_slice.ensures.value ∙ known.split_at-tail_src.ensures.rest in
+    let hlen_new : length buf_new ≡ length buf0 =
+        grind only (lengths, hbuf_new, hcap_eq, hslen_eq, known.if-slen-cap.is) in
+    let hstart0 : ring_read_start 0 (length buf0) (length buf0) ≡ 0 = grind in
+    let hread : ring_logical buf_new 0 cap (length buf0) ≡ take cap buf_new =
+        ap (λ c. ring_logical buf_new 0 c (length buf0)) hcap_eq
+            ∙ ap (λ s. rb_read_seq buf_new s (length buf0) (length buf0)) hstart0
+            ∙ rb_read_seq_zero_eq_take buf_new (length buf0) (length buf0) known.requires.cap_pos hlen_new omega
+            ∙ ap (λ c. take c buf_new) (sym hcap_eq) in
+    let old = ring_logical buf0 pos filled (length buf0) in
+    let hold_len : length old ≡ filled =
+        rb_read_seq_len buf0 (ring_read_start pos filled (length buf0)) filled (length buf0) in
+    let lhs = take cap buf_new in
+    let rhs = tail_append old src (length buf0) in
+    let hl : length lhs ≡ cap = grind only (lengths, hlen_new, hcap_eq) in
+    let hr : length rhs ≡ cap =
+        grind only (lengths, hold_len, hcap_eq, hslen_eq, known.if-slen-cap.is) in
+    let hext : lhs ≡ rhs =
+        ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ i hi.
+            let hi_cap : i < cap = omega only (hl, hi) in
+            grind only (elements, lengths, hbuf_new, hold_len, hcap_eq, hslen_eq,
+                known.if-slen-cap.is, hi_cap)) in
+    hread ∙ hext
+
+pub tail_ring_write_opt-returns-clause-exact {𝓁} : tail_ring_write_opt-returns-clause-exact-goal {𝓁}
+tail_ring_write_opt-returns-clause-exact known =
+    let cap = known.len-cap.result in
+    let slen = known.len-slen.result in
+    let buf0 = known.args.buf.old in
+    let buf_new = known.args.buf.new in
+    let pos = known.args.pos in
+    let filled = known.args.filled in
+    let src = known.args.src.now in
+    let first = known.if-slen-avail.first in
+    let second = known.second.result in
+    let new_pos = known.if-second-gt0-2.new_pos in
+    let new_filled = known.if-evicted.new_filled in
+    let hcap_eq : cap ≡ length buf0 = known.len-cap.ensures.value in
+    let hslen_eq : slen ≡ length src = known.len-slen.ensures.value in
+    let hslen_lt : length src < length buf0 =
+        omega only (known.if-slen-cap.is, hcap_eq, hslen_eq) in
+    let hfirst_cond : first ≡ cond (ltb (length src) (length buf0 - pos)) (length src) (length buf0 - pos) =
+        elim known.if-slen-avail.branch
+          [ inl way ↦ grind only (way.if-slen-avail.is, way.first-is, known.avail.is, hcap_eq, hslen_eq)
+          | inr way ↦ grind only (way.if-slen-avail.is, way.first-is, known.avail.is, hcap_eq, hslen_eq)
+          ] in
+    let hsecond_eq : second ≡ length src - first =
+        omega only (known.second.is, hslen_eq) in
+    let hback_eq : known.split_at_mut-front.result.1.new ≡ take first src ++ drop first (drop pos buf0) =
+        let h2 : known.borrow-split_at_mut-2.new ≡ take first src ++ drop first (drop pos buf0) =
+            known.split_at_mut-back_dst.ensures.writes_back
+                ∙ ap (λ l. l ++ known.split_at_mut-back_dst.result.1.new)
+                    (known.end-back_dst ∙ known.copy_from_slice-2.ensures.value ∙ known.split_at-src_first.ensures.front)
+                ∙ ap (λ r. take first src ++ r)
+                    (known.end-value-field-1 ∙ known.split_at_mut-back_dst.ensures.rest
+                        ∙ ap (drop first) known.split_at_mut-front.ensures.rest) in
+        elim known.if-second-gt0.branch
+          [ inl way ↦ way.end-back ∙ h2
+          | inr way ↦ way.end-back ∙ h2
+          ] in
+    let hfront_eq : known.split_at_mut-front.result.0.new ≡ drop first src ++ drop second (take pos buf0) =
+        elim known.if-second-gt0.branch
+          [ inl way ↦
+              way.end-front
+                  ∙ way.split_at_mut-front_dst.ensures.writes_back
+                  ∙ ap (λ l. l ++ way.split_at_mut-front_dst.result.1.new)
+                      (way.end-front_dst ∙ way.copy_from_slice-then-second-gt0.ensures.value
+                          ∙ known.split_at-src_first.ensures.rest)
+                  ∙ ap (λ r. drop first src ++ r)
+                      (way.end-value-field-1-2 ∙ way.split_at_mut-front_dst.ensures.rest
+                          ∙ ap (drop second) known.split_at_mut-front.ensures.front)
+          | inr way ↦
+              let hs0 : second ≡ 0 = omega only (way.if-second-gt0.is) in
+              let hf_eq : first ≡ length src =
+                  grind only (hs0, hsecond_eq, hfirst_cond) in
+              let hsrc_nil : drop first src ≡ [] =
+                  let hl : length (drop first src) ≡ 0 = grind only (lengths, hf_eq) in
+                  ext_get_or 0 (drop first src) [] hl (λ _ h. absurd (omega only (hl, h))) in
+              let hdrop0 : drop second (take pos buf0) ≡ take pos buf0 =
+                  ap (λ n. drop n (take pos buf0)) hs0 in
+              way.end-front ∙ known.split_at_mut-front.ensures.front
+                  ∙ sym (ap (λ l. l ++ drop second (take pos buf0)) hsrc_nil ∙ hdrop0)
+          ] in
+    let hbuf_queue : buf_new ≡ rb_queue_buf buf0 pos src (length buf0) =
+        known.end-buf
+            ∙ known.split_at_mut-front.ensures.writes_back
+            ∙ ap (λ l. l ++ known.split_at_mut-front.result.1.new) hfront_eq
+            ∙ ap (λ r. (drop first src ++ drop second (take pos buf0)) ++ r) hback_eq
+            ∙ two_seg_write_eq_queue_buf buf0 src pos first second (length buf0)
+                known.requires.cap_pos refl known.requires.pos_lt (omega only (hslen_lt))
+                hfirst_cond hsecond_eq in
+    let hnew_pos : new_pos ≡ (pos + length src) % length buf0 =
+        elim known.if-second-gt0-2.branch
+          [ inl way ↦
+              let hfirst_avail : first ≡ length buf0 - pos =
+                  grind only (way.if-second-gt0-2.is, hfirst_cond, hsecond_eq) in
+              let hge : length buf0 ≤ pos + length src =
+                  omega only (way.if-second-gt0-2.is, hsecond_eq, hfirst_avail, known.requires.pos_lt) in
+              let hsec_diff : second ≡ pos + length src - length buf0 =
+                  omega only (hsecond_eq, hfirst_avail, known.requires.pos_lt) in
+              let hlt_sub : pos + length src - length buf0 < length buf0 =
+                  omega only (hge, known.requires.pos_lt, hslen_lt) in
+              let hsec_mod : second ≡ (pos + length src) % length buf0 =
+                  hsec_diff ∙ sym (mod-eq-sub-mod hge ∙ mod-eq_of_lt hlt_sub) in
+              way.new_pos-is ∙ hsec_mod
+          | inr way ↦
+              let hs0 : second ≡ 0 = omega only (way.if-second-gt0-2.is) in
+              let hf_slen : first ≡ length src =
+                  grind only (hs0, hfirst_cond, hsecond_eq) in
+              elim way.if-pos-cap.branch
+                [ inl w2 ↦
+                    let hsum : pos + length src ≡ length buf0 =
+                        omega only (w2.if-pos-cap.is, hf_slen, hcap_eq) in
+                    way.new_pos-is ∙ w2.new_pos-is
+                        ∙ sym (ap (λ x. x % length buf0) hsum ∙ mod_self (length buf0))
+                | inr w2 ↦
+                    let hlt : pos + length src < length buf0 =
+                        grind only (w2.if-pos-cap.is, hs0, hfirst_cond, hsecond_eq, hcap_eq, known.requires.pos_lt) in
+                    way.new_pos-is ∙ w2.new_pos-is ∙ omega only (w2.new_pos.is, hf_slen)
+                        ∙ sym (mod-eq_of_lt hlt)
+                ]
+          ] in
+    let hnew_filled : new_filled ≡ min (filled + length src) (length buf0) =
+        elim known.if-evicted.branch
+          [ inl way ↦
+              grind only (way.if-evicted.is, way.new_filled-is, known.evicted.is, known.rem.is,
+                  hcap_eq, hslen_eq, known.requires.filled_le)
+          | inr way ↦
+              grind only (way.if-evicted.is, way.new_filled-is, way.new_filled.is, known.evicted.is,
+                  known.rem.is, hcap_eq, hslen_eq, known.requires.filled_le)
+          ] in
+    ap (λ b. ring_logical b new_pos new_filled (length buf0)) hbuf_queue
+        ∙ ap (λ p. ring_logical (rb_queue_buf buf0 pos src (length buf0)) p new_filled (length buf0)) hnew_pos
+        ∙ ap (λ f. ring_logical (rb_queue_buf buf0 pos src (length buf0)) ((pos + length src) % length buf0) f (length buf0)) hnew_filled
+        ∙ ring_queue_eq_tail_append buf0 src pos filled (length buf0)
+            known.requires.cap_pos refl known.requires.pos_lt known.requires.filled_le
+            known.requires.fill_pos hslen_lt
+
+pub tail_ring_read_opt-returns-clause-exact {𝓁} : tail_ring_read_opt-returns-clause-exact-goal {𝓁}
+tail_ring_read_opt-returns-clause-exact known =
+    let buf = known.args.buf.now in
+    let pos = known.args.pos in
+    let filled = known.args.filled in
+    let out_new = known.args.out.new in
+    let cap = known.len-cap.result in
+    let hcap_eq : cap ≡ length buf = known.len-cap.ensures.value in
+    elim known.after-if-filled-cap.branch
+      [ inl way ↦
+          let hstart0 : ring_read_start pos filled (length buf) ≡ 0 =
+              elim way.after-if-filled-cap-2.branch
+                [ inl w2 ↦ grind only (w2.if-filled-cap.is, hcap_eq)
+                | inr w2 ↦ grind only (w2.if-pos-eq0.is)
+                ] in
+          let hout : out_new ≡ take filled buf ++ drop filled known.args.out.old =
+              known.end-out ∙ way.out-is ∙ way.split_at_mut-dst_part.ensures.writes_back
+                  ∙ ap (λ l. l ++ way.split_at_mut-dst_part.result.1.new)
+                      (way.end-dst_part ∙ way.copy_from_slice.ensures.value ∙ way.split_at-src_part.ensures.front)
+                  ∙ ap (λ r. take filled buf ++ r)
+                      (way.end-value-field-1 ∙ way.split_at_mut-dst_part.ensures.rest) in
+          let htake : take filled out_new ≡ take filled buf =
+              let lhs = take filled out_new in
+              let rhs = take filled buf in
+              let hl : length lhs ≡ filled =
+                  grind only (lengths, hout, known.requires.filled_le, known.requires.out_cap) in
+              let hr : length rhs ≡ filled =
+                  grind only (lengths, known.requires.filled_le) in
+              ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ i hi.
+                  let hi_f : i < filled = omega only (hl, hi) in
+                  grind only (elements, lengths, hout, known.requires.filled_le, known.requires.out_cap, hi_f)) in
+          htake ∙ sym (rb_read_seq_zero_eq_take buf filled (length buf)
+              known.requires.cap_pos refl known.requires.filled_le)
+              ∙ ap (λ s. rb_read_seq buf s filled (length buf)) (sym hstart0)
+      | inr way ↦
+          let hfilled_cap : filled ≡ length buf =
+              omega only (way.if-filled-cap.is, known.requires.filled_le, hcap_eq) in
+          let hstart : ring_read_start pos filled (length buf) ≡ pos =
+              grind only (hfilled_cap) in
+          let hused : way.split_at_mut-out_used.result.0.new ≡ drop pos buf ++ take pos buf =
+              way.end-out_used
+                  ∙ way.split_at_mut-out_first.ensures.writes_back
+                  ∙ ap (λ l. l ++ way.split_at_mut-out_first.result.1.new)
+                      (way.end-out_first ∙ way.copy_from_slice-else-pos-eq0.ensures.value
+                          ∙ way.split_at-buf_lo.ensures.rest)
+                  ∙ ap (λ r. drop pos buf ++ r)
+                      (way.end-out_second ∙ way.copy_from_slice-else-pos-eq0-2.ensures.value
+                          ∙ way.split_at-buf_lo.ensures.front) in
+          let hout : out_new ≡ (drop pos buf ++ take pos buf) ++ drop cap known.args.out.old =
+              known.end-out ∙ way.out-is ∙ way.split_at_mut-out_used.ensures.writes_back
+                  ∙ ap (λ l. l ++ way.split_at_mut-out_used.result.1.new) hused
+                  ∙ ap (λ r. (drop pos buf ++ take pos buf) ++ r)
+                      (way.end-value-field-1 ∙ way.split_at_mut-out_used.ensures.rest) in
+          let htake : take filled out_new ≡ drop pos buf ++ take pos buf =
+              let lhs = take filled out_new in
+              let rhs = drop pos buf ++ take pos buf in
+              let hl : length lhs ≡ filled =
+                  grind only (lengths, hout, hfilled_cap, hcap_eq, known.requires.pos_lt, known.requires.out_cap) in
+              let hr : length rhs ≡ filled =
+                  grind only (lengths, hfilled_cap, known.requires.pos_lt) in
+              ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ i hi.
+                  let hi_f : i < filled = omega only (hl, hi) in
+                  grind only (elements, lengths, hout, hfilled_cap, hcap_eq, known.requires.pos_lt,
+                      known.requires.out_cap, hi_f)) in
+          htake ∙ sym (rb_read_seq_full_eq_wrap buf pos (length buf)
+              known.requires.cap_pos refl known.requires.pos_lt)
+              ∙ ap (λ n. rb_read_seq buf pos n (length buf)) (sym hfilled_cap)
+              ∙ ap (λ s. rb_read_seq buf s filled (length buf)) (sym hstart)
+      ]

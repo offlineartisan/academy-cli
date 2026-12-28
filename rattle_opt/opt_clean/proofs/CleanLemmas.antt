@@ -1,0 +1,413 @@
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.academy_cli_opt_clean.specs use
+    clean_from, is_csi_inter, is_csi_param, is_osc_body, match_escape_at, scan_csi_inter,
+    scan_csi_param, scan_osc_body
+from Rattle.core.specs.Lemmas.Numbers.Simd use earlier_are_unset, first_is_set, none_set
+from Rattle.core.specs.Numbers.Simd use any, bools, either, leading_unset
+from Rattle.dsp_core.specs.Lemmas.IntSimdLanes use simd_u_eq
+from Rattle.dsp_core.specs.Lemmas.SimdLanes use simd_mask_bin, u_splat_lane
+from RattleIntegers.Integer use ℤ
+from native.Bool use eqb, ltb
+from native.List use
+    drop, elements, ext_get_or, get_or, get_or-append, get_or-append_right, length, lengths,
+    replicate, set, take
+from std.Bool use Bool, cond, false, true, ◌||◌
+from std.List use List, [], zip_with, ◌++◌, ◌∷◌
+from std.Logic use inl, inr, ◌≢◌, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ============================================================================
+-- 1. Scanner single-step & multi-step skip lemmas
+-- ============================================================================
+
+pub scan_csi_param_step_true :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_csi_param (get_or xs j 0) ≡ true
+    → scan_csi_param xs j (n - j) ≡ scan_csi_param xs (j + 1) (n - (j + 1))
+scan_csi_param_step_true xs j n hlt hok =
+    let eq_f : n - j ≡ suc (n - (j + 1)) = omega only hlt in
+    ap (scan_csi_param xs j) eq_f ∙ grind_qf only hok
+
+pub scan_csi_param_step_false :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_csi_param (get_or xs j 0) ≡ false
+    → scan_csi_param xs j (n - j) ≡ j
+scan_csi_param_step_false xs j n hlt hno =
+    let eq_f : n - j ≡ suc (n - (j + 1)) = omega only hlt in
+    ap (scan_csi_param xs j) eq_f ∙ grind_qf only hno
+
+pub scan_csi_param_done :
+    (xs : List ℕ) (j n : ℕ) → n ≤ j → scan_csi_param xs j (n - j) ≡ j
+scan_csi_param_done xs j n hge =
+    let eq0 : n - j ≡ 0 = omega only hge in
+    ap (scan_csi_param xs j) eq0
+
+pub scan_csi_inter_step_true :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_csi_inter (get_or xs j 0) ≡ true
+    → scan_csi_inter xs j (n - j) ≡ scan_csi_inter xs (j + 1) (n - (j + 1))
+scan_csi_inter_step_true xs j n hlt hok =
+    let eq_f : n - j ≡ suc (n - (j + 1)) = omega only hlt in
+    ap (scan_csi_inter xs j) eq_f ∙ grind_qf only hok
+
+pub scan_csi_inter_step_false :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_csi_inter (get_or xs j 0) ≡ false
+    → scan_csi_inter xs j (n - j) ≡ j
+scan_csi_inter_step_false xs j n hlt hno =
+    let eq_f : n - j ≡ suc (n - (j + 1)) = omega only hlt in
+    ap (scan_csi_inter xs j) eq_f ∙ grind_qf only hno
+
+pub scan_csi_inter_done :
+    (xs : List ℕ) (j n : ℕ) → n ≤ j → scan_csi_inter xs j (n - j) ≡ j
+scan_csi_inter_done xs j n hge =
+    let eq0 : n - j ≡ 0 = omega only hge in
+    ap (scan_csi_inter xs j) eq0
+
+pub scan_osc_body_step_true :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_osc_body (get_or xs j 0) ≡ true
+    → scan_osc_body xs j (n - j) ≡ scan_osc_body xs (j + 1) (n - (j + 1))
+scan_osc_body_step_true xs j n hlt hok =
+    let eq_f : n - j ≡ suc (n - (j + 1)) = omega only hlt in
+    ap (scan_osc_body xs j) eq_f ∙ grind_qf only hok
+
+pub scan_osc_body_step_false :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_osc_body (get_or xs j 0) ≡ false
+    → scan_osc_body xs j (n - j) ≡ j
+scan_osc_body_step_false xs j n hlt hno =
+    let eq_f : n - j ≡ suc (n - (j + 1)) = omega only hlt in
+    ap (scan_osc_body xs j) eq_f ∙ grind_qf only hno
+
+pub scan_osc_body_done :
+    (xs : List ℕ) (j n : ℕ) → n ≤ j → scan_osc_body xs j (n - j) ≡ j
+scan_osc_body_done xs j n hge =
+    let eq0 : n - j ≡ 0 = omega only hge in
+    ap (scan_osc_body xs j) eq0
+
+pub scan_osc_body_skip :
+    (xs : List ℕ) (m j n : ℕ)
+    → j + m ≤ n
+    → ((l : ℕ) → l < m → (get_or xs (j + l) 0 ≢ 7) × (get_or xs (j + l) 0 ≢ 27))
+    → scan_osc_body xs j (n - j) ≡ scan_osc_body xs (j + m) (n - (j + m))
+scan_osc_body_skip xs zero j n _ _ =
+    let eq0 : j ≡ j + 0 = omega in
+    ap (λ k. scan_osc_body xs k (n - k)) eq0
+scan_osc_body_skip xs (suc m) j n hle hclean =
+    let h0 = hclean 0 omega in
+    let eq0 : j + 0 ≡ j = omega in
+    let h0_ne7 : get_or xs j 0 ≢ 7 = λ p. h0.0 (ap (λ k. get_or xs k 0) eq0 ∙ p) in
+    let h0_ne27 : get_or xs j 0 ≢ 27 = λ p. h0.1 (ap (λ k. get_or xs k 0) eq0 ∙ p) in
+    let hok : is_osc_body (get_or xs j 0) ≡ true = grind_qf only (h0_ne7, h0_ne27) in
+    let hstep = scan_osc_body_step_true xs j n (omega only hle) hok in
+    let hclean_next :
+        (l : ℕ) → l < m → (get_or xs ((j + 1) + l) 0 ≢ 7) × (get_or xs ((j + 1) + l) 0 ≢ 27) =
+        λ l hl.
+          let h_sl = hclean (suc l) (omega only hl) in
+          let eq_idx : j + suc l ≡ (j + 1) + l = omega in
+          (λ p. h_sl.0 (ap (λ k. get_or xs k 0) eq_idx ∙ p),
+           λ p. h_sl.1 (ap (λ k. get_or xs k 0) eq_idx ∙ p)) in
+    let ih = scan_osc_body_skip xs m (j + 1) n (omega only hle) hclean_next in
+    let eq_end : (j + 1) + m ≡ j + suc m = omega in
+    hstep ∙ ih ∙ ap (λ k. scan_osc_body xs k (n - k)) eq_end
+
+-- ============================================================================
+-- 2. Two-byte SIMD mask lane extraction (shared by clean_terminal_opt & scan_osc_opt)
+-- ============================================================================
+
+pub mask_or_eq_lane :
+    (v va vb : List ℕ) (ma mb hit : List ℤ) (a b l : ℕ)
+    → length v ≡ 16
+    → va ≡ replicate 16 a
+    → vb ≡ replicate 16 b
+    → bools ma ≡ zip_with eqb v va
+    → bools mb ≡ zip_with eqb v vb
+    → bools hit ≡ zip_with either (bools ma) (bools mb)
+    → l < 16
+    → get_or (bools hit) l false ≡ (eqb (get_or v l 0) a || eqb (get_or v l 0) b)
+mask_or_eq_lane v va vb ma mb hit a b l hv hva hvb hma hmb hhit hl =
+    let len_va : length va ≡ 16 = grind only (hva, lengths) in
+    let len_vb : length vb ≡ 16 = grind only (hvb, lengths) in
+    let len_ma : length (bools ma) ≡ 16 = grind only (hma, hv, len_va, lengths) in
+    let len_mb : length (bools mb) ≡ 16 = grind only (hmb, hv, len_vb, lengths) in
+    let h_hit =
+        simd_mask_bin either ma mb hit l hhit (omega only (len_ma, hl)) (omega only (len_mb, hl)) in
+    let h_ma = simd_u_eq v va ma l hma (omega only (hv, hl)) (omega only (len_va, hl)) in
+    let h_mb = simd_u_eq v vb mb l hmb (omega only (hv, hl)) (omega only (len_vb, hl)) in
+    let h_va = u_splat_lane 16 a l va hva hl in
+    let h_vb = u_splat_lane 16 b l vb hvb hl in
+    grind only (h_hit, h_ma, h_mb, h_va, h_vb)
+
+pub mask_or_eq_none :
+    (xs v va vb : List ℕ) (ma mb hit : List ℤ) (idx a b : ℕ)
+    → length v ≡ 16
+    → va ≡ replicate 16 a → vb ≡ replicate 16 b
+    → bools ma ≡ zip_with eqb v va → bools mb ≡ zip_with eqb v vb
+    → bools hit ≡ zip_with either (bools ma) (bools mb)
+    → ((l : ℕ) → l < 16 → get_or v l 0 ≡ get_or xs (idx + l) 0)
+    → any (bools hit) ≡ false
+    → (l : ℕ) → l < 16 → (get_or xs (idx + l) 0 ≢ a) × (get_or xs (idx + l) 0 ≢ b)
+mask_or_eq_none xs v va vb ma mb hit idx a b hv hva hvb hma hmb hhit hload hnone l hl =
+    let h_false = none_set (bools hit) l hnone in
+    let h_lane = mask_or_eq_lane v va vb ma mb hit a b l hv hva hvb hma hmb hhit hl in
+    let h_val = hload l hl in
+    (λ p. grind_qf only (h_false, h_lane, h_val, p),
+     λ p. grind_qf only (h_false, h_lane, h_val, p))
+
+pub mask_or_eq_earlier :
+    (xs v va vb : List ℕ) (ma mb hit : List ℤ) (idx a b k : ℕ)
+    → length v ≡ 16
+    → va ≡ replicate 16 a → vb ≡ replicate 16 b
+    → bools ma ≡ zip_with eqb v va → bools mb ≡ zip_with eqb v vb
+    → bools hit ≡ zip_with either (bools ma) (bools mb)
+    → ((l : ℕ) → l < 16 → get_or v l 0 ≡ get_or xs (idx + l) 0)
+    → k < 16 → k ≡ leading_unset (bools hit)
+    → (l : ℕ) → l < k → (get_or xs (idx + l) 0 ≢ a) × (get_or xs (idx + l) 0 ≢ b)
+mask_or_eq_earlier xs v va vb ma mb hit idx a b k hv hva hvb hma hmb hhit hload hk_lt hk_eq l hl =
+    let hl16 : l < 16 = omega only (hl, hk_lt) in
+    let h_false = earlier_are_unset (bools hit) l (omega only (hl, hk_eq)) in
+    let h_lane = mask_or_eq_lane v va vb ma mb hit a b l hv hva hvb hma hmb hhit hl16 in
+    let h_val = hload l hl16 in
+    (λ p. grind_qf only (h_false, h_lane, h_val, p),
+     λ p. grind_qf only (h_false, h_lane, h_val, p))
+
+pub mask_or_eq_hit :
+    (xs v va vb : List ℕ) (ma mb hit : List ℤ) (idx a b k : ℕ)
+    → length v ≡ 16
+    → va ≡ replicate 16 a → vb ≡ replicate 16 b
+    → bools ma ≡ zip_with eqb v va → bools mb ≡ zip_with eqb v vb
+    → bools hit ≡ zip_with either (bools ma) (bools mb)
+    → ((l : ℕ) → l < 16 → get_or v l 0 ≡ get_or xs (idx + l) 0)
+    → any (bools hit) ≡ true
+    → k < 16 → k ≡ leading_unset (bools hit)
+    → (eqb (get_or xs (idx + k) 0) a || eqb (get_or xs (idx + k) 0) b) ≡ true
+mask_or_eq_hit xs v va vb ma mb hit idx a b k hv hva hvb hma hmb hhit hload hany hk_lt hk_eq =
+    let h_true : get_or (bools hit) k false ≡ true =
+        ap (λ j. get_or (bools hit) j false) hk_eq ∙ first_is_set (bools hit) hany in
+    let h_lane = mask_or_eq_lane v va vb ma mb hit a b k hv hva hvb hma hmb hhit hk_lt in
+    let h_val = hload k hk_lt in
+    grind_qf only (h_true, h_lane, h_val)
+
+-- ============================================================================
+-- 3. `clean_from` fuel-irrelevance, step, clean-span, and slice-store lemmas
+-- ============================================================================
+
+pub clean_from_fuel :
+    (xs : List ℕ) (f1 f2 i : ℕ)
+    → length xs - i ≤ f1
+    → length xs - i ≤ f2
+    → clean_from xs i f1 ≡ clean_from xs i f2
+clean_from_fuel xs zero zero i _ _ = refl
+clean_from_fuel xs zero (suc f2) i h1 _ =
+    let hge : ltb i (length xs) ≡ false = grind_qf only h1 in
+    sym (grind_qf only hge)
+clean_from_fuel xs (suc f1) zero i _ h2 =
+    let hge : ltb i (length xs) ≡ false = grind_qf only h2 in
+    grind_qf only hge
+clean_from_fuel xs (suc f1) (suc f2) i h1 h2 =
+    let cases : (i < length xs) ⊎ (length xs ≤ i) = omega in
+    elim cases [
+      inl hlt ↦
+        let skip = match_escape_at xs i in
+        let scases : (skip ≡ 0) ⊎ (0 < skip) = omega in
+        elim scases [
+          inl hz ↦
+            let ih = clean_from_fuel xs f1 f2 (i + 1) (omega only (hlt, h1)) (omega only (hlt, h2)) in
+            let hltb : ltb i (length xs) ≡ true = grind_qf only hlt in
+            let heqb : eqb (match_escape_at xs i) 0 ≡ true = grind_qf only hz in
+            grind_qf only (hltb, heqb, ih)
+        | inr hpos ↦
+            let ih = clean_from_fuel xs f1 f2 (i + skip)
+                (omega only (hlt, h1, hpos)) (omega only (hlt, h2, hpos)) in
+            let hltb : ltb i (length xs) ≡ true = grind_qf only hlt in
+            let heqb : eqb (match_escape_at xs i) 0 ≡ false = grind_qf only hpos in
+            grind_qf only (hltb, heqb, ih)
+        ]
+    | inr hge ↦
+        let hltb : ltb i (length xs) ≡ false = grind_qf only hge in
+        grind_qf only hltb
+    ]
+
+pub clean_from_step_keep :
+    (xs : List ℕ) (i : ℕ)
+    → i < length xs → match_escape_at xs i ≡ 0
+    → clean_from xs i (length xs - i)
+      ≡ get_or xs i 0 ∷ clean_from xs (i + 1) (length xs - (i + 1))
+clean_from_step_keep xs i hlt hzero =
+    let eq_f : length xs - i ≡ suc (length xs - (i + 1)) = omega only hlt in
+    let hltb : ltb i (length xs) ≡ true = grind_qf only hlt in
+    let heqb : eqb (match_escape_at xs i) 0 ≡ true = grind_qf only hzero in
+    ap (clean_from xs i) eq_f ∙ grind_qf only (hltb, heqb)
+
+pub clean_from_step_skip :
+    (xs : List ℕ) (i : ℕ)
+    → i < length xs → 0 < match_escape_at xs i
+    → clean_from xs i (length xs - i)
+      ≡ clean_from xs (i + match_escape_at xs i) (length xs - (i + match_escape_at xs i))
+clean_from_step_skip xs i hlt hpos =
+    let f = length xs - (i + 1) in
+    let skip = match_escape_at xs i in
+    let eq_f : length xs - i ≡ suc f = omega only hlt in
+    let hltb : ltb i (length xs) ≡ true = grind_qf only hlt in
+    let heqb : eqb skip 0 ≡ false = grind_qf only hpos in
+    let h1 : clean_from xs i (length xs - i) ≡ clean_from xs (i + skip) f =
+        ap (clean_from xs i) eq_f ∙ grind_qf only (hltb, heqb) in
+    let h2 = clean_from_fuel xs f (length xs - (i + skip)) (i + skip)
+        (omega only (hlt, hpos)) omega in
+    h1 ∙ h2
+
+pub match_escape_at_clean :
+    (xs : List ℕ) (i : ℕ)
+    → get_or xs i 0 ≢ 27 → get_or xs i 0 ≢ 13
+    → match_escape_at xs i ≡ 0
+match_escape_at_clean xs i hne27 hne13 =
+    let e13 : eqb (get_or xs i 0) 13 ≡ false = grind_qf only hne13 in
+    let e27 : eqb (get_or xs i 0) 27 ≡ false = grind_qf only hne27 in
+    grind_qf only (e13, e27)
+
+pub take_drop_cons :
+    (xs : List ℕ) (i m : ℕ)
+    → i + suc m ≤ length xs
+    → get_or xs i 0 ∷ take m (drop (i + 1) xs) ≡ take (suc m) (drop i xs)
+take_drop_cons xs i m hle =
+    let lhs = get_or xs i 0 ∷ take m (drop (i + 1) xs) in
+    let rhs = take (suc m) (drop i xs) in
+    let hlen : length lhs ≡ length rhs = omega (lengths, hle) in
+    ext_get_or 0 lhs rhs hlen (λ j hj.
+      elim j as (λ t. t < length lhs → get_or lhs t 0 ≡ get_or rhs t 0) [
+        zero ↦ λ _. grind (elements, hle)
+      | suc k ↦ λ hsk.
+          let hk : k < m = omega (lengths, hle, hsk) in
+          let h_r : get_or rhs (suc k) 0 ≡ get_or xs (i + suc k) 0 = grind (elements, hk, hle) in
+          let h_l : get_or (take m (drop (i + 1) xs)) k 0 ≡ get_or xs ((i + 1) + k) 0 =
+              grind (elements, hk, hle) in
+          let eq_idx : (i + 1) + k ≡ i + suc k = omega in
+          h_l ∙ ap (λ idx. get_or xs idx 0) eq_idx ∙ sym h_r
+      ] hj)
+
+pub take_drop_snoc :
+    (xs : List ℕ) (i m : ℕ)
+    → i + m < length xs
+    → take m (drop i xs) ++ (get_or xs (i + m) 0 ∷ []) ≡ take (m + 1) (drop i xs)
+take_drop_snoc xs i m hlt =
+    let lhs = take m (drop i xs) ++ (get_or xs (i + m) 0 ∷ []) in
+    let rhs = take (m + 1) (drop i xs) in
+    let hlen : length lhs ≡ length rhs = omega (lengths, hlt) in
+    ext_get_or 0 lhs rhs hlen (λ j hj.
+      let cases : (j < m) ⊎ (m ≤ j) = omega in
+      elim cases [
+        inl hjm ↦
+          let h_lm : length (take m (drop i xs)) ≡ m = omega (lengths, hlt) in
+          let h_l = get_or-append (take m (drop i xs)) (get_or xs (i + m) 0 ∷ []) 0 j
+              (omega only (h_lm, hjm)) in
+          grind (elements, h_l, hjm, hlt)
+      | inr hmj ↦
+          let h_lm : length (take m (drop i xs)) ≡ m = omega (lengths, hlt) in
+          let hjeq : j ≡ m = omega (lengths, hlt, hj, hmj) in
+          let h_l = get_or-append_right (take m (drop i xs)) (get_or xs (i + m) 0 ∷ []) 0 j
+              (omega only (h_lm, hmj)) in
+          let hsub : j - length (take m (drop i xs)) ≡ 0 = omega only (h_lm, hjeq) in
+          let h_l2 : get_or lhs j 0 ≡ get_or xs (i + m) 0 =
+              h_l ∙ ap (λ d. get_or (get_or xs (i + m) 0 ∷ []) d 0) hsub in
+          let h_r : get_or rhs j 0 ≡ get_or xs (i + m) 0 = grind (elements, hjeq, hlt) in
+          h_l2 ∙ sym h_r
+      ])
+
+pub clean_from_clean_span :
+    (xs : List ℕ) (m i : ℕ)
+    → i + m ≤ length xs
+    → ((l : ℕ) → l < m → (get_or xs (i + l) 0 ≢ 27) × (get_or xs (i + l) 0 ≢ 13))
+    → clean_from xs i (length xs - i)
+      ≡ take m (drop i xs) ++ clean_from xs (i + m) (length xs - (i + m))
+clean_from_clean_span xs zero i _ _ =
+    let eq0 : i ≡ i + 0 = omega in
+    ap (λ k. clean_from xs k (length xs - k)) eq0
+clean_from_clean_span xs (suc m) i hle hclean =
+    let h0 = hclean 0 omega in
+    let eq0 : i + 0 ≡ i = omega in
+    let h0_ne27 : get_or xs i 0 ≢ 27 = λ p. h0.0 (ap (λ k. get_or xs k 0) eq0 ∙ p) in
+    let h0_ne13 : get_or xs i 0 ≢ 13 = λ p. h0.1 (ap (λ k. get_or xs k 0) eq0 ∙ p) in
+    let hzero = match_escape_at_clean xs i h0_ne27 h0_ne13 in
+    let hstep = clean_from_step_keep xs i (omega only hle) hzero in
+    let hclean_next :
+        (l : ℕ) → l < m → (get_or xs ((i + 1) + l) 0 ≢ 27) × (get_or xs ((i + 1) + l) 0 ≢ 13) =
+        λ l hl.
+          let h_sl = hclean (suc l) (omega only hl) in
+          let eq_idx : i + suc l ≡ (i + 1) + l = omega in
+          (λ p. h_sl.0 (ap (λ k. get_or xs k 0) eq_idx ∙ p),
+           λ p. h_sl.1 (ap (λ k. get_or xs k 0) eq_idx ∙ p)) in
+    let ih = clean_from_clean_span xs m (i + 1) (omega only hle) hclean_next in
+    let htd = take_drop_cons xs i m hle in
+    let eq_end : (i + 1) + m ≡ i + suc m = omega in
+    hstep
+    ∙ ap (λ rest. get_or xs i 0 ∷ rest) ih
+    ∙ ap (λ pref. pref ++ clean_from xs ((i + 1) + m) (length xs - ((i + 1) + m))) htd
+    ∙ ap (λ k. take (suc m) (drop i xs) ++ clean_from xs k (length xs - k)) eq_end
+
+pub take_after_store16 :
+    (out_old out_new v xs : List ℕ) (w i m : ℕ)
+    → m ≤ 16
+    → w + 16 ≤ length out_old
+    → length out_new ≡ length out_old
+    → i + 16 ≤ length xs
+    → ((l : ℕ) → l < 16 → get_or v l 0 ≡ get_or xs (i + l) 0)
+    → ((l : ℕ) → l < 16 → get_or out_new (w + l) 0 ≡ get_or v l 0)
+    → ((k : ℕ) → k < w → get_or out_new k 0 ≡ get_or out_old k 0)
+    → take (w + m) out_new ≡ take w out_old ++ take m (drop i xs)
+take_after_store16 out_old out_new v xs w i m hm hw hlen hi hload hinside hbefore =
+    let lhs = take (w + m) out_new in
+    let rhs = take w out_old ++ take m (drop i xs) in
+    let hlen_eq : length lhs ≡ length rhs = omega (lengths, hm, hw, hlen, hi) in
+    ext_get_or 0 lhs rhs hlen_eq (λ j hj.
+      let hjm : j < w + m = omega (lengths, hm, hw, hlen, hj) in
+      let h_lw : length (take w out_old) ≡ w = omega (lengths, hw) in
+      let cases : (j < w) ⊎ (w ≤ j) = omega in
+      elim cases [
+        inl hjw ↦
+          let h_l : get_or lhs j 0 ≡ get_or out_new j 0 = grind (elements, hjm) in
+          let h_r = get_or-append (take w out_old) (take m (drop i xs)) 0 j
+              (omega only (h_lw, hjw)) in
+          let h_r2 : get_or rhs j 0 ≡ get_or out_old j 0 = h_r ∙ grind (elements, hjw) in
+          h_l ∙ hbefore j hjw ∙ sym h_r2
+      | inr hwj ↦
+          let l = j - w in
+          let hl16 : l < 16 = omega only (hm, hjm, hwj) in
+          let hlm : l < m = omega only (hjm, hwj) in
+          let eq_wl : w + l ≡ j = omega only hwj in
+          let h_l : get_or lhs j 0 ≡ get_or out_new j 0 = grind (elements, hjm) in
+          let h_l2 : get_or out_new j 0 ≡ get_or xs (i + l) 0 =
+              ap (λ k. get_or out_new k 0) (sym eq_wl) ∙ hinside l hl16 ∙ hload l hl16 in
+          let h_r = get_or-append_right (take w out_old) (take m (drop i xs)) 0 j
+              (omega only (h_lw, hwj)) in
+          let eq_sub : j - length (take w out_old) ≡ l = omega only h_lw in
+          let h_r2 : get_or rhs j 0 ≡ get_or (take m (drop i xs)) l 0 =
+              h_r ∙ ap (λ d. get_or (take m (drop i xs)) d 0) eq_sub in
+          let h_r3 : get_or (take m (drop i xs)) l 0 ≡ get_or xs (i + l) 0 =
+              grind (elements, hlm, hm, hi) in
+          h_l ∙ h_l2 ∙ sym (h_r2 ∙ h_r3)
+      ])
+
+pub take_set_snoc :
+    (out : List ℕ) (w val : ℕ)
+    → w < length out
+    → take (w + 1) (set out w val) ≡ take w out ++ (val ∷ [])
+take_set_snoc out w val hw =
+    let lhs = take (w + 1) (set out w val) in
+    let rhs = take w out ++ (val ∷ []) in
+    let hlen : length lhs ≡ length rhs = omega (lengths, hw) in
+    ext_get_or 0 lhs rhs hlen (λ j hj.
+      let h_lw : length (take w out) ≡ w = omega (lengths, hw) in
+      let cases : (j < w) ⊎ (w ≤ j) = omega in
+      elim cases [
+        inl hjw ↦
+          let h_r = get_or-append (take w out) (val ∷ []) 0 j (omega only (h_lw, hjw)) in
+          grind (elements, h_r, hjw, hw)
+      | inr hwj ↦
+          let hjeq : j ≡ w = omega (lengths, hw, hj, hwj) in
+          let h_r = get_or-append_right (take w out) (val ∷ []) 0 j (omega only (h_lw, hwj)) in
+          let hsub : j - length (take w out) ≡ 0 = omega only (h_lw, hjeq) in
+          let h_r2 : get_or rhs j 0 ≡ val = h_r ∙ ap (λ d. get_or (val ∷ []) d 0) hsub in
+          let h_l : get_or lhs j 0 ≡ val = grind (elements, hjeq, hw) in
+          h_l ∙ sym h_r2
+      ])

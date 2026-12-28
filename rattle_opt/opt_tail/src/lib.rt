@@ -1,0 +1,240 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Optimized 2-segment wraparound circular ring buffer for `lowleveltv/academy-cli`
+//! (`tailBuffer` / `transcriptRecorder` tail capture).
+//!
+//! Proved Regime A byte-for-byte equivalent to `academy_cli_base` (`tail_append` /
+//! `tail_evicted`), reusing `@rattle_dsp_proofs//dsp_core` (`Ring` and `RingAlgebra`).
+
+ghost {
+    from Rattle.academy_cli_base.specs use ring_inv, ring_logical, tail_append, tail_evicted
+};
+
+/// O(min(src.len(), cap)) 2-segment wraparound write into a circular tail ring buffer.
+/// Avoids O(cap) memmove shifts on every write once full, and avoids integer division
+/// when advancing `pos` modulo `cap`.
+pub fn tail_ring_write_opt(
+    buf: &mut [u8],
+    pos: usize,
+    filled: usize,
+    src: &[u8],
+) -> (usize, usize, bool)
+    requires cap_pos { 0 < length buf.old }
+    requires pos_lt { pos < length buf.old }
+    requires filled_le { filled ≤ length buf.old }
+    requires fill_pos { filled < length buf.old → pos ≡ filled }
+    ensures len_eq { length buf.new ≡ length buf.old }
+    ensures inv { ring_inv buf.new result.0 result.1 (length buf.old) }
+    ensures exact {
+        ring_logical buf.new result.0 result.1 (length buf.old)
+            ≡ tail_append (ring_logical buf.old pos filled (length buf.old)) src.now (length buf.old)
+    }
+    ensures evicted { result.2 ≡ tail_evicted filled (length src.now) (length buf.old) }
+{
+    let cap = buf.len();
+    let slen = src.len();
+    if slen >= cap {
+        let (_, tail_src) = src.split_at(slen - cap);
+        buf.copy_from_slice(tail_src);
+        let ev = (filled > 0) || (slen > cap);
+        return (0, cap, ev);
+    }
+
+    let avail = cap - pos;
+    let first = if slen < avail { slen } else { avail };
+    let second = slen - first;
+    let (src_first, src_second) = src.split_at(first);
+    let (front, back) = buf.split_at_mut(pos);
+    let (back_dst, _) = back.split_at_mut(first);
+    back_dst.copy_from_slice(src_first);
+    if second > 0 {
+        let (front_dst, _) = front.split_at_mut(second);
+        front_dst.copy_from_slice(src_second);
+    }
+
+    let new_pos = if second > 0 {
+        second
+    } else if pos + first == cap {
+        0
+    } else {
+        pos + first
+    };
+    let rem = cap - filled;
+    let evicted = slen > rem;
+    let new_filled = if evicted { cap } else { filled + slen };
+    (new_pos, new_filled, evicted)
+}
+
+/// Linearize the circular tail ring buffer into `out[0..filled]` in at most 2 bulk copies.
+pub fn tail_ring_read_opt(buf: &[u8], pos: usize, filled: usize, out: &mut [u8]) -> usize
+    requires cap_pos { 0 < length buf.now }
+    requires pos_lt { pos < length buf.now }
+    requires filled_le { filled ≤ length buf.now }
+    requires fill_pos { filled < length buf.now → pos ≡ filled }
+    requires out_cap { filled ≤ length out.old }
+    ensures len_eq { length out.new ≡ length out.old }
+    ensures ret_eq { result ≡ filled }
+    ensures exact { take result out.new ≡ ring_logical buf.now pos filled (length buf.now) }
+{
+    let cap = buf.len();
+    if filled < cap || pos == 0 {
+        let (src_part, _) = buf.split_at(filled);
+        let (dst_part, _) = out.split_at_mut(filled);
+        dst_part.copy_from_slice(src_part);
+    } else {
+        let first = cap - pos;
+        let (buf_lo, buf_hi) = buf.split_at(pos);
+        let (out_used, _) = out.split_at_mut(cap);
+        let (out_first, out_second) = out_used.split_at_mut(first);
+        out_first.copy_from_slice(buf_hi);
+        out_second.copy_from_slice(buf_lo);
+    }
+    filled
+}
+
+#[test]
+fn test_tail_ring_parity_with_base()
+    panics_only_if { ⊤ }
+{
+    use academy_cli_base::tail_shift_write_base;
+
+    let mut base_buf = [0u8; 5];
+    let mut base_len = 0usize;
+    let mut ring_buf = [0u8; 5];
+    let mut pos = 0usize;
+    let mut filled = 0usize;
+    let mut out = [0u8; 5];
+
+    // 1. Empty write on empty buffer
+    let (bn0, bev0) = tail_shift_write_base(&mut base_buf, base_len, b"");
+    let (p0, f0, rev0) = tail_ring_write_opt(&mut ring_buf, pos, filled, b"");
+    base_len = bn0;
+    pos = p0;
+    filled = f0;
+    assert_eq!(filled, base_len);
+    assert_eq!(rev0, bev0);
+    assert!(!rev0);
+    let r0 = tail_ring_read_opt(&ring_buf, pos, filled, &mut out);
+    assert_eq!(r0, 0);
+
+    // 2. Partial fill < cap
+    let (bn1, bev1) = tail_shift_write_base(&mut base_buf, base_len, b"abc");
+    let (p1, f1, rev1) = tail_ring_write_opt(&mut ring_buf, pos, filled, b"abc");
+    base_len = bn1;
+    pos = p1;
+    filled = f1;
+    assert_eq!(filled, base_len);
+    assert_eq!(rev1, bev1);
+    assert!(!rev1);
+    let r1 = tail_ring_read_opt(&ring_buf, pos, filled, &mut out);
+    assert_eq!(&out[0..r1], &base_buf[0..base_len]);
+    assert_eq!(&out[0..r1], b"abc");
+
+    // 3. Fill to exact cap (NOT evicted, pos wraps to 0)
+    let (bn2, bev2) = tail_shift_write_base(&mut base_buf, base_len, b"de");
+    let (p2, f2, rev2) = tail_ring_write_opt(&mut ring_buf, pos, filled, b"de");
+    base_len = bn2;
+    pos = p2;
+    filled = f2;
+    assert_eq!(filled, 5);
+    assert_eq!(pos, 0);
+    assert_eq!(rev2, bev2);
+    assert!(!rev2);
+    let r2 = tail_ring_read_opt(&ring_buf, pos, filled, &mut out);
+    assert_eq!(&out[0..r2], &base_buf[0..base_len]);
+    assert_eq!(&out[0..r2], b"abcde");
+
+    // 4. Write causing eviction without wrap (pos: 0 -> 2)
+    let (bn3, bev3) = tail_shift_write_base(&mut base_buf, base_len, b"fg");
+    let (p3, f3, rev3) = tail_ring_write_opt(&mut ring_buf, pos, filled, b"fg");
+    base_len = bn3;
+    pos = p3;
+    filled = f3;
+    assert_eq!(filled, 5);
+    assert_eq!(pos, 2);
+    assert_eq!(rev3, bev3);
+    assert!(rev3);
+    let r3 = tail_ring_read_opt(&ring_buf, pos, filled, &mut out);
+    assert_eq!(&out[0..r3], &base_buf[0..base_len]);
+    assert_eq!(&out[0..r3], b"cdefg");
+
+    // 5. 2-segment wraparound write crossing end of buffer (pos: 2 -> 1)
+    let (bn4, bev4) = tail_shift_write_base(&mut base_buf, base_len, b"HIJK");
+    let (p4, f4, rev4) = tail_ring_write_opt(&mut ring_buf, pos, filled, b"HIJK");
+    base_len = bn4;
+    pos = p4;
+    filled = f4;
+    assert_eq!(filled, 5);
+    assert_eq!(pos, 1);
+    assert_eq!(rev4, bev4);
+    assert!(rev4);
+    let r4 = tail_ring_read_opt(&ring_buf, pos, filled, &mut out);
+    assert_eq!(&out[0..r4], &base_buf[0..base_len]);
+    assert_eq!(&out[0..r4], b"gHIJK");
+
+    // 6. Write landing exactly at end of buffer (pos: 1 -> 0)
+    let (bn5, bev5) = tail_shift_write_base(&mut base_buf, base_len, b"lmno");
+    let (p5, f5, rev5) = tail_ring_write_opt(&mut ring_buf, pos, filled, b"lmno");
+    base_len = bn5;
+    pos = p5;
+    filled = f5;
+    assert_eq!(pos, 0);
+    assert_eq!(rev5, bev5);
+    let r5 = tail_ring_read_opt(&ring_buf, pos, filled, &mut out);
+    assert_eq!(&out[0..r5], &base_buf[0..base_len]);
+    assert_eq!(&out[0..r5], b"Klmno");
+
+    // 7. Oversized write slen > cap
+    let (bn6, bev6) = tail_shift_write_base(&mut base_buf, base_len, b"0123456789");
+    let (p6, f6, rev6) = tail_ring_write_opt(&mut ring_buf, pos, filled, b"0123456789");
+    base_len = bn6;
+    pos = p6;
+    filled = f6;
+    assert_eq!(pos, 0);
+    assert_eq!(filled, 5);
+    assert_eq!(rev6, bev6);
+    assert!(rev6);
+    let r6 = tail_ring_read_opt(&ring_buf, pos, filled, &mut out);
+    assert_eq!(&out[0..r6], &base_buf[0..base_len]);
+    assert_eq!(&out[0..r6], b"56789");
+}
+
+#[test]
+fn test_tail_ring_edge_cases()
+    panics_only_if { ⊤ }
+{
+    // Exact cap write on empty ring: NOT evicted
+    let mut ring = [0u8; 4];
+    let mut out = [0u8; 4];
+    let (pos, filled, ev) = tail_ring_write_opt(&mut ring, 0, 0, b"abcd");
+    assert_eq!(pos, 0);
+    assert_eq!(filled, 4);
+    assert!(!ev);
+    let n = tail_ring_read_opt(&ring, pos, filled, &mut out);
+    assert_eq!(&out[0..n], b"abcd");
+
+    // Exact cap write on non-empty ring: evicted
+    let (pos2, filled2, ev2) = tail_ring_write_opt(&mut ring, pos, filled, b"WXYZ");
+    assert_eq!(pos2, 0);
+    assert_eq!(filled2, 4);
+    assert!(ev2);
+    let n2 = tail_ring_read_opt(&ring, pos2, filled2, &mut out);
+    assert_eq!(&out[0..n2], b"WXYZ");
+
+    // cap == 1 edge case
+    let mut tiny = [0u8; 1];
+    let mut tiny_out = [0u8; 1];
+    let (tp1, tf1, tev1) = tail_ring_write_opt(&mut tiny, 0, 0, b"x");
+    assert_eq!(tp1, 0);
+    assert_eq!(tf1, 1);
+    assert!(!tev1);
+    let tn1 = tail_ring_read_opt(&tiny, tp1, tf1, &mut tiny_out);
+    assert_eq!(&tiny_out[0..tn1], b"x");
+    let (tp2, tf2, tev2) = tail_ring_write_opt(&mut tiny, tp1, tf1, b"y");
+    assert_eq!(tp2, 0);
+    assert_eq!(tf2, 1);
+    assert!(tev2);
+    let tn2 = tail_ring_read_opt(&tiny, tp2, tf2, &mut tiny_out);
+    assert_eq!(&tiny_out[0..tn2], b"y");
+}

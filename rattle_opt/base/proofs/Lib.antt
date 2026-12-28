@@ -1,0 +1,483 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.academy_cli_base.crate.needs use
+    clean_terminal_base-scan-preserved-goal,
+    tail_shift_write_base-append-init-goal,
+    tail_shift_write_base-append-preserved-goal,
+    tail_shift_write_base-copy_full-preserved-goal,
+    tail_shift_write_base-returns-clause-exact-goal,
+    tail_shift_write_base-returns-then-slen-cap-clause-exact-goal,
+    tail_shift_write_base-shift-preserved-goal
+from Rattle.academy_cli_base.specs use
+    clean_from, clean_spec, is_csi_final, is_csi_inter, is_csi_param, is_esc2, is_osc_body,
+    match_csi_at, match_escape_at, match_osc_at, scan_csi_inter, scan_csi_param, scan_osc_body,
+    tail_append, tail_evicted
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.dsp_core.specs.Lemmas.BitOps use take_set_snoc
+from RattleGenerated.Prelude use
+    Bool, List, Some, [], cond, drop, eqb, false, leb, length, ltb, not, refl, take, true, ℕ,
+    ◌&&◌, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌⊎◌, ◌||◌
+from native.List use elements, ext_get_or, get_elem?, get_elem?-eq-get_or, get_or, lengths, set
+from std.List use append-nil, append_assoc
+from std.Logic use inl, inr
+from std.Path use ap, sym, ◌∙◌
+
+-- Helper: `scan_csi_param` step and stop laws.
+pub scan_csi_param_step :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_csi_param (get_or xs j 0) ≡ true
+    → scan_csi_param xs j (n - j) ≡ scan_csi_param xs (j + 1) (n - (j + 1))
+scan_csi_param_step xs j n hlt hok =
+    let hsub : n - j ≡ suc (n - (j + 1)) = omega only (hlt) in
+    ap (scan_csi_param xs j) hsub ∙ grind only (hok)
+
+pub scan_csi_param_stop_ge :
+    (xs : List ℕ) (j n : ℕ) → n ≤ j → scan_csi_param xs j (n - j) ≡ j
+scan_csi_param_stop_ge xs j n hge =
+    let hsub : n - j ≡ zero = omega only (hge) in
+    ap (scan_csi_param xs j) hsub
+
+pub scan_csi_param_stop_false :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_csi_param (get_or xs j 0) ≡ false
+    → scan_csi_param xs j (n - j) ≡ j
+scan_csi_param_stop_false xs j n hlt hno =
+    let hsub : n - j ≡ suc (n - (j + 1)) = omega only (hlt) in
+    ap (scan_csi_param xs j) hsub ∙ grind only (hno)
+
+pub scan_csi_inter_step :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_csi_inter (get_or xs j 0) ≡ true
+    → scan_csi_inter xs j (n - j) ≡ scan_csi_inter xs (j + 1) (n - (j + 1))
+scan_csi_inter_step xs j n hlt hok =
+    let hsub : n - j ≡ suc (n - (j + 1)) = omega only (hlt) in
+    ap (scan_csi_inter xs j) hsub ∙ grind only (hok)
+
+pub scan_csi_inter_stop_ge :
+    (xs : List ℕ) (j n : ℕ) → n ≤ j → scan_csi_inter xs j (n - j) ≡ j
+scan_csi_inter_stop_ge xs j n hge =
+    let hsub : n - j ≡ zero = omega only (hge) in
+    ap (scan_csi_inter xs j) hsub
+
+pub scan_csi_inter_stop_false :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_csi_inter (get_or xs j 0) ≡ false
+    → scan_csi_inter xs j (n - j) ≡ j
+scan_csi_inter_stop_false xs j n hlt hno =
+    let hsub : n - j ≡ suc (n - (j + 1)) = omega only (hlt) in
+    ap (scan_csi_inter xs j) hsub ∙ grind only (hno)
+
+pub scan_osc_body_step :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_osc_body (get_or xs j 0) ≡ true
+    → scan_osc_body xs j (n - j) ≡ scan_osc_body xs (j + 1) (n - (j + 1))
+scan_osc_body_step xs j n hlt hok =
+    let hsub : n - j ≡ suc (n - (j + 1)) = omega only (hlt) in
+    ap (scan_osc_body xs j) hsub ∙ grind only (hok)
+
+pub scan_osc_body_stop_ge :
+    (xs : List ℕ) (j n : ℕ) → n ≤ j → scan_osc_body xs j (n - j) ≡ j
+scan_osc_body_stop_ge xs j n hge =
+    let hsub : n - j ≡ zero = omega only (hge) in
+    ap (scan_osc_body xs j) hsub
+
+pub scan_osc_body_stop_false :
+    (xs : List ℕ) (j n : ℕ)
+    → j < n → is_osc_body (get_or xs j 0) ≡ false
+    → scan_osc_body xs j (n - j) ≡ j
+scan_osc_body_stop_false xs j n hlt hno =
+    let hsub : n - j ≡ suc (n - (j + 1)) = omega only (hlt) in
+    ap (scan_osc_body xs j) hsub ∙ grind only (hno)
+
+-- Fuel irrelevance for `clean_from`: any fuel ≥ `length xs - i` produces the exact same output.
+pub clean_from_ge_nil :
+    (xs : List ℕ) (i f : ℕ) → length xs ≤ i → clean_from xs i f ≡ []
+clean_from_ge_nil _ _ zero _ = refl
+clean_from_ge_nil xs i (suc f) hge = grind only (hge)
+
+pub clean_from_fuel_irrel :
+    (xs : List ℕ) (i f1 f2 : ℕ)
+    → length xs - i ≤ f1 → length xs - i ≤ f2
+    → clean_from xs i f1 ≡ clean_from xs i f2
+clean_from_fuel_irrel xs i zero f2 h1 h2 =
+    let hge : length xs ≤ i = omega only (h1) in
+    sym (clean_from_ge_nil xs i f2 hge)
+clean_from_fuel_irrel xs i (suc f1) zero h1 h2 =
+    let hge : length xs ≤ i = omega only (h2) in
+    clean_from_ge_nil xs i (suc f1) hge
+clean_from_fuel_irrel xs i (suc f1) (suc f2) h1 h2 =
+    let hcases : (i < length xs) ⊎ (length xs ≤ i) = omega in
+    elim hcases
+      [ inl hlt ↦
+          let skip = match_escape_at xs i in
+          let hskip : (skip ≡ 0) ⊎ (0 < skip) = omega in
+          elim hskip
+            [ inl hz ↦
+                let ih = clean_from_fuel_irrel xs (i + 1) f1 f2 (omega only (hlt, h1)) (omega only (hlt, h2)) in
+                grind only (hlt, hz, ih)
+            | inr hpos ↦
+                let ih = clean_from_fuel_irrel xs (i + skip) f1 f2
+                    (omega only (hlt, h1, hpos)) (omega only (hlt, h2, hpos)) in
+                grind only (hlt, hpos, ih)
+            ]
+      | inr hge ↦ grind only (hge)
+      ]
+
+-- Helpers for bounded prefix proofs without duplicating `dsp_core`.
+pub take_step_of_eq :
+    (xs ys : List ℕ) (k : ℕ)
+    → k < length xs → k < length ys
+    → take k xs ≡ take k ys
+    → get_or xs k 0 ≡ get_or ys k 0
+    → take (k + 1) xs ≡ take (k + 1) ys
+take_step_of_eq xs ys k hxs hys hprev hcur =
+    let lhs = take (k + 1) xs in
+    let rhs = take (k + 1) ys in
+    let hl : length lhs ≡ k + 1 = grind only (lengths, hxs) in
+    let hr : length rhs ≡ k + 1 = grind only (lengths, hys) in
+    ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ idx hidx.
+        let hbound : idx < k + 1 = omega only (hl, hidx) in
+        let hsplit : (idx < k) ⊎ (idx ≡ k) = omega only (hbound) in
+        elim hsplit
+          [ inl hlt ↦
+              let h1 : get_or lhs idx 0 ≡ get_or (take k xs) idx 0 =
+                  grind only (elements, lengths, hxs, hlt) in
+              let h2 : get_or (take k xs) idx 0 ≡ get_or (take k ys) idx 0 =
+                  ap (λ l. get_or l idx 0) hprev in
+              let h3 : get_or (take k ys) idx 0 ≡ get_or rhs idx 0 =
+                  grind only (elements, lengths, hys, hlt) in
+              h1 ∙ h2 ∙ h3
+          | inr heq ↦
+              grind only (elements, lengths, hxs, hys, heq, hcur)
+          ])
+
+pub take_set_ge :
+    (xs : List ℕ) (m idx v : ℕ)
+    → m ≤ idx → m ≤ length xs
+    → take m (set xs idx v) ≡ take m xs
+take_set_ge xs m idx v hle hlen =
+    let lhs = take m (set xs idx v) in
+    let rhs = take m xs in
+    let hl : length lhs ≡ m = grind only (lengths, hlen) in
+    let hr : length rhs ≡ m = grind only (lengths, hlen) in
+    ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ j hj.
+        let hjm : j < m = omega only (hl, hj) in
+        grind only (elements, lengths, hle, hlen, hjm))
+
+pub take_drop_set_ge :
+    (xs : List ℕ) (off m idx v : ℕ)
+    → off + m ≤ idx → off + m ≤ length xs
+    → take m (drop off (set xs idx v)) ≡ take m (drop off xs)
+take_drop_set_ge xs off m idx v hle hlen =
+    let lhs = take m (drop off (set xs idx v)) in
+    let rhs = take m (drop off xs) in
+    let hl : length lhs ≡ m = grind only (lengths, hlen) in
+    let hr : length rhs ≡ m = grind only (lengths, hlen) in
+    ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ j hj.
+        let hjm : j < m = omega only (hl, hj) in
+        grind only (elements, lengths, hle, hlen, hjm))
+
+pub take_drop_eq_drop_take :
+    (xs : List ℕ) (over keep total : ℕ)
+    → over + keep ≡ total → total ≤ length xs
+    → take keep (drop over xs) ≡ drop over (take total xs)
+take_drop_eq_drop_take xs over keep total hsum hlen =
+    let lhs = take keep (drop over xs) in
+    let rhs = drop over (take total xs) in
+    let hl : length lhs ≡ keep = grind only (lengths, hsum, hlen) in
+    let hr : length rhs ≡ keep = grind only (lengths, hsum, hlen) in
+    ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ j hj.
+        let hjk : j < keep = omega only (hl, hj) in
+        grind only (elements, lengths, hsum, hlen, hjk))
+
+pub ruleset default_tactic = (
+    auto,
+    elements,
+    lengths,
+    get_elem?-eq-get_or,
+    append-nil,
+    append_assoc,
+    scan_csi_param_step,
+    scan_csi_param_stop_ge,
+    scan_csi_param_stop_false,
+    scan_csi_inter_step,
+    scan_csi_inter_stop_ge,
+    scan_csi_inter_stop_false,
+    scan_osc_body_step,
+    scan_osc_body_stop_ge,
+    scan_osc_body_stop_false
+)
+
+pub clean_terminal_base-scan-preserved {𝓁} : clean_terminal_base-scan-preserved-goal {𝓁}
+clean_terminal_base-scan-preserved known =
+    let xs = known.args.input.now in
+    let n = known.len-n.result in
+    let i = known.scan.i in
+    let w = known.scan.w in
+    let out = known.scan.out in
+    let inv = known.scan.invariant in
+    let skip = known.match_escape_base-skip.result in
+    let hskip_eq : skip ≡ match_escape_at xs i = known.match_escape_base-skip.ensures.exact in
+    let hskip_b : i + skip ≤ length xs = known.match_escape_base-skip.ensures.bound in
+    let hlt : i < length xs = omega only (known.scan-test.is, known.len-n.ensures.value) in
+    let hsub : n - i ≡ suc (n - (i + 1)) = omega only (known.scan-test.is) in
+    elim known.if-skip-gt0.branch
+      [ inl way ↦
+          let hpos : 0 < skip = way.if-skip-gt0.is in
+          let hstep : clean_from xs i (n - i) ≡ clean_from xs (i + skip) (n - (i + 1)) =
+              ap (clean_from xs i) hsub ∙ grind only (hlt, hskip_eq, hpos) in
+          let hfuel : clean_from xs (i + skip) (n - (i + skip)) ≡ clean_from xs (i + skip) (n - (i + 1)) =
+              clean_from_fuel_irrel xs (i + skip) (n - (i + skip)) (n - (i + 1))
+                  (omega only (known.len-n.ensures.value))
+                  (omega only (known.len-n.ensures.value, hpos)) in
+          let heq =
+              ap (λ l. take w out ++ l) (hfuel ∙ sym hstep) ∙ inv.3 in
+          (omega only (hskip_b, known.len-n.ensures.value, way.i.is, way.i-is),
+           omega only (inv.1, hpos, way.w-is, way.i.is, way.i-is),
+           grind only (inv.2, way.out-is),
+           grind only (heq, way.out-is, way.w-is, way.i.is, way.i-is))
+      | inr way ↦
+          let hz : skip ≡ 0 = omega only (way.if-skip-gt0.is) in
+          let hval : get_or xs i 0 ≡ way.element-input.value =
+              grind only (get_elem?-eq-get_or xs 0 hlt, way.element-input.is) in
+          let hstep : clean_from xs i (n - i) ≡ way.element-input.value ∷ clean_from xs (i + 1) (n - (i + 1)) =
+              ap (clean_from xs i) hsub ∙ grind only (hlt, hskip_eq, hz, hval) in
+          let hw_lt : w < length out =
+              omega only (inv.1, inv.2, hlt, known.requires.out_cap) in
+          let hsnoc : take (w + 1) (set out w way.element-input.value) ≡ take w out ++ [ way.element-input.value ] =
+              take_set_snoc out w way.element-input.value hw_lt in
+          let heq : take (w + 1) (set out w way.element-input.value) ++ clean_from xs (i + 1) (n - (i + 1))
+                    ≡ clean_spec xs =
+              ap (λ p. p ++ clean_from xs (i + 1) (n - (i + 1))) hsnoc
+                  ∙ append_assoc (take w out) [ way.element-input.value ] (clean_from xs (i + 1) (n - (i + 1)))
+                  ∙ ap (λ l. take w out ++ l) (sym hstep)
+                  ∙ inv.3 in
+          (omega only (known.scan-test.is, way.i.is, way.i-is),
+           omega only (inv.1, way.w.is, way.w-is, way.i.is, way.i-is),
+           grind only (lengths, inv.2, way.out-is),
+           grind only (heq, way.out-is, way.w.is, way.w-is, way.i.is, way.i-is))
+      ]
+
+
+pub tail_shift_write_base-copy_full-preserved {𝓁} : tail_shift_write_base-copy_full-preserved-goal {𝓁}
+tail_shift_write_base-copy_full-preserved known =
+    let buf = known.copy_full.buf in
+    let k = known.copy_full.k in
+    let cap = known.len-cap.result in
+    let slen = known.len-slen.result in
+    let start = known.start.result in
+    let src = known.args.src.now in
+    let val = known.element-src.value in
+    let inv = known.copy_full.invariant in
+    let buf' = set buf k val in
+    let hk_lt : k < cap = known.copy_full-test.is in
+    let hsrc_lt : start + k < length src =
+        omega only (known.len-slen.ensures.value, known.if-slen-cap.is, known.start.is, hk_lt) in
+    let hval : val ≡ get_or src (start + k) 0 =
+        grind only (get_elem?-eq-get_or src 0 hsrc_lt, known.element-src.is) in
+    let hprev : take k buf' ≡ take k (drop start src) =
+        take_set_ge buf k k val omega (omega only (inv.1, hk_lt)) ∙ inv.2 in
+    let hcur : get_or buf' k 0 ≡ get_or (drop start src) k 0 =
+        grind only (elements, lengths, inv.1, hk_lt, hval) in
+    let hstep : take (k + 1) buf' ≡ take (k + 1) (drop start src) =
+        take_step_of_eq buf' (drop start src) k
+            (grind only (lengths, inv.1, hk_lt))
+            (grind only (lengths, hsrc_lt))
+            hprev hcur in
+    (omega only (hk_lt, known.k.is),
+     grind only (lengths, inv.1),
+     grind only (hstep, known.k.is))
+
+pub tail_shift_write_base-returns-then-slen-cap-clause-exact {𝓁} :
+    tail_shift_write_base-returns-then-slen-cap-clause-exact-goal {𝓁}
+tail_shift_write_base-returns-then-slen-cap-clause-exact known =
+    let buf = known.copy_full.buf in
+    let k = known.copy_full.k in
+    let cap = known.len-cap.result in
+    let slen = known.len-slen.result in
+    let start = known.start.result in
+    let src = known.args.src.now in
+    let buf0 = known.args.buf.old in
+    let prev_len = known.args.prev_len in
+    let inv = known.copy_full.invariant in
+    let hk_eq : k ≡ cap = omega only (inv.0, known.copy_full-test.is) in
+    let htake : take cap buf ≡ take cap (drop start src) =
+        ap (λ n. take n buf) (sym hk_eq) ∙ inv.2 ∙ ap (λ n. take n (drop start src)) hk_eq in
+    let lhs = take cap (drop start src) in
+    let rhs = tail_append (take prev_len buf0) src (length buf0) in
+    let hl : length lhs ≡ cap =
+        grind only (lengths, known.len-slen.ensures.value, known.if-slen-cap.is, known.start.is) in
+    let hr : length rhs ≡ cap =
+        grind only (lengths, known.len-cap.ensures.value, known.len-slen.ensures.value,
+            known.if-slen-cap.is, known.requires.prev_bound) in
+    let hext : lhs ≡ rhs =
+        ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ idx hidx.
+            let hb : idx < cap = omega only (hl, hidx) in
+            grind only (elements, lengths, known.len-cap.ensures.value, known.len-slen.ensures.value,
+                known.if-slen-cap.is, known.start.is, known.requires.prev_bound, hb)) in
+    ap (take cap) known.end-buf ∙ htake ∙ hext
+
+pub tail_shift_write_base-shift-preserved {𝓁} : tail_shift_write_base-shift-preserved-goal {𝓁}
+tail_shift_write_base-shift-preserved known =
+    let buf = known.shift.buf in
+    let k = known.shift.k in
+    let cap = known.len-cap.result in
+    let over = known.over.result in
+    let keep = known.keep.result in
+    let buf0 = known.args.buf.old in
+    let val = known.element-buf.value in
+    let inv = known.shift.invariant in
+    let buf' = set buf k val in
+    let hk_lt : k < keep = known.shift-test.is in
+    let hok_lt : over + k < cap =
+        omega only (known.if-slen-cap.is, known.if-cur-cap.is, known.over.is, known.keep.is,
+            hk_lt, known.requires.prev_bound, known.len-cap.ensures.value) in
+    let hok_buf : over + k < length buf = omega only (inv.1, hok_lt) in
+    let hval1 : val ≡ get_or buf (over + k) 0 =
+        grind only (get_elem?-eq-get_or buf 0 hok_buf, known.element-buf.is) in
+    let hval2 : get_or buf (over + k) 0 ≡ get_or buf0 (over + k) 0 =
+        inv.3 (over + k) omega hok_lt in
+    let hprev : take k buf' ≡ take k (drop over buf0) =
+        take_set_ge buf k k val omega (omega only (inv.1, hok_lt)) ∙ inv.2 in
+    let hcur : get_or buf' k 0 ≡ get_or (drop over buf0) k 0 =
+        grind only (elements, lengths, inv.1, hok_lt, hval1, hval2) in
+    let hstep : take (k + 1) buf' ≡ take (k + 1) (drop over buf0) =
+        take_step_of_eq buf' (drop over buf0) k
+            (grind only (lengths, inv.1, hok_lt))
+            (grind only (lengths, known.len-cap.ensures.value, hok_lt))
+            hprev hcur in
+    let htail : (j : ℕ) → over + known.k.result ≤ j → j < cap → get_or buf' j 0 ≡ get_or buf0 j 0 =
+        λ j hlo hhi.
+            let hne : j ≢ k = omega only (known.if-cur-cap.is, known.over.is, known.k.is, hlo) in
+            grind only (elements, lengths, inv.1, hne) ∙ inv.3 j (omega only (known.k.is, hlo)) hhi in
+    (omega only (hk_lt, known.k.is),
+     grind only (lengths, inv.1),
+     grind only (hstep, known.k.is),
+     htail)
+
+pub tail_shift_write_base-append-init {𝓁} : tail_shift_write_base-append-init-goal {𝓁}
+tail_shift_write_base-append-init known =
+    let prev_len = known.args.prev_len in
+    let buf0 = known.args.buf.old in
+    let buf = known.if-cur-cap.buf in
+    let cur = known.if-cur-cap.cur in
+    elim known.if-cur-cap.branch
+      [ inl way ↦
+          let inv = way.shift.invariant in
+          let hk_eq : way.shift.k ≡ way.keep.result = omega only (inv.0, way.shift-test.is) in
+          let h1 : take way.keep.result way.shift.buf ≡ take way.keep.result (drop way.over.result buf0) =
+              ap (λ n. take n way.shift.buf) (sym hk_eq) ∙ inv.2
+                  ∙ ap (λ n. take n (drop way.over.result buf0)) hk_eq in
+          let hsum : way.over.result + way.keep.result ≡ prev_len =
+              omega only (way.if-cur-cap.is, way.over.is, way.keep.is) in
+          let h2 : take way.keep.result (drop way.over.result buf0) ≡ drop way.over.result (take prev_len buf0) =
+              take_drop_eq_drop_take buf0 way.over.result way.keep.result prev_len hsum known.requires.prev_bound in
+          let hover_eq : prev_len - way.keep.result ≡ way.over.result = omega only (hsum) in
+          let htake : take cur buf ≡ drop (prev_len - cur) (take prev_len buf0) =
+              grind only (h1, h2, hover_eq, way.buf-is, way.cur-is) in
+          (omega, grind only (inv.1, known.len-cap.ensures.value, way.buf-is), htake, refl)
+      | inr way ↦
+          let hzero : prev_len - prev_len ≡ 0 = omega in
+          let hdrop : drop (prev_len - prev_len) (take prev_len buf0) ≡ take prev_len buf0 =
+              ap (λ n. drop n (take prev_len buf0)) hzero in
+          (omega, grind only (way.buf-is), grind only (hdrop, way.buf-is, way.cur-is), refl)
+      ]
+
+pub tail_shift_write_base-append-preserved {𝓁} : tail_shift_write_base-append-preserved-goal {𝓁}
+tail_shift_write_base-append-preserved known =
+    let buf = known.append.buf in
+    let j = known.append.j in
+    let cur = known.if-cur-cap.cur in
+    let slen = known.len-slen.result in
+    let src = known.args.src.now in
+    let val = known.element-src.value in
+    let inv = known.append.invariant in
+    let hcur_bound : cur + slen ≤ length known.args.buf.old =
+        elim known.if-cur-cap.branch
+          [ inl way ↦
+              omega only (known.len-cap.ensures.value, known.if-slen-cap.is,
+                  way.if-cur-cap.is, way.over.is, way.keep.is, way.cur-is)
+          | inr way ↦
+              omega only (known.len-cap.ensures.value, known.if-slen-cap.is,
+                  way.if-cur-cap.is, way.cur-is)
+          ] in
+    let buf' = set buf (cur + j) val in
+    let hj_lt : j < slen = known.append-test.is in
+    let hj_src : j < length src = omega only (known.len-slen.ensures.value, hj_lt) in
+    let hval : val ≡ get_or src j 0 =
+        grind only (get_elem?-eq-get_or src 0 hj_src, known.element-src.is) in
+    let hcur_keep : take cur buf' ≡ take cur buf =
+        take_set_ge buf cur (cur + j) val omega (omega only (inv.1, hcur_bound)) in
+    let hprev : take j (drop cur buf') ≡ take j src =
+        take_drop_set_ge buf cur j (cur + j) val omega (omega only (inv.1, hcur_bound, hj_lt)) ∙ inv.3 in
+    let hcur_el : get_or (drop cur buf') j 0 ≡ get_or src j 0 =
+        grind only (elements, lengths, inv.1, hcur_bound, hj_lt, hval) in
+    let hstep : take (j + 1) (drop cur buf') ≡ take (j + 1) src =
+        take_step_of_eq (drop cur buf') src j
+            (grind only (lengths, inv.1, hcur_bound, hj_lt))
+            (omega only (known.len-slen.ensures.value, hj_lt))
+            hprev hcur_el in
+    (omega only (hj_lt, known.j.is),
+     grind only (lengths, inv.1),
+     hcur_keep ∙ inv.2,
+     grind only (hstep, known.j.is))
+
+pub tail_shift_write_base-returns-clause-exact {𝓁} : tail_shift_write_base-returns-clause-exact-goal {𝓁}
+tail_shift_write_base-returns-clause-exact known =
+    let buf = known.append.buf in
+    let j = known.append.j in
+    let cur = known.if-cur-cap.cur in
+    let slen = known.len-slen.result in
+    let cap = known.len-cap.result in
+    let prev_len = known.args.prev_len in
+    let buf0 = known.args.buf.old in
+    let src = known.args.src.now in
+    let inv = known.append.invariant in
+    let hrel : (cur ≤ prev_len) × (cur + slen ≤ cap) × (prev_len + slen - cap ≡ prev_len - cur) =
+        elim known.if-cur-cap.branch
+          [ inl way ↦
+              (omega only (way.if-cur-cap.is, way.over.is, way.keep.is, way.cur-is),
+               omega only (known.if-slen-cap.is, way.if-cur-cap.is, way.over.is, way.keep.is, way.cur-is),
+               omega only (known.if-slen-cap.is, way.if-cur-cap.is, way.over.is, way.keep.is, way.cur-is))
+          | inr way ↦
+              (omega only (way.cur-is),
+               omega only (known.if-slen-cap.is, way.if-cur-cap.is, way.cur-is),
+               omega only (known.if-slen-cap.is, way.if-cur-cap.is, way.cur-is))
+          ] in
+    let hj_eq : j ≡ slen = omega only (inv.0, known.append-test.is) in
+    let hsrc_seg : take slen (drop cur buf) ≡ take slen src =
+        ap (λ n. take n (drop cur buf)) (sym hj_eq) ∙ inv.3 ∙ ap (λ n. take n src) hj_eq in
+    let lhs = take (cur + slen) buf in
+    let rhs = tail_append (take prev_len buf0) src (length buf0) in
+    let hl : length lhs ≡ cur + slen =
+        grind only (lengths, inv.1, known.len-cap.ensures.value, hrel.1) in
+    let hr : length rhs ≡ cur + slen =
+        grind only (lengths, known.len-cap.ensures.value, known.len-slen.ensures.value,
+            known.requires.prev_bound, hrel.0, hrel.1, hrel.2) in
+    let hext : lhs ≡ rhs =
+        ext_get_or 0 lhs rhs (hl ∙ sym hr) (λ idx hidx.
+            let hb : idx < cur + slen = omega only (hl, hidx) in
+            let hsp : (idx < cur) ⊎ (cur ≤ idx) = omega in
+            elim hsp
+              [ inl hlt ↦
+                  let e1 : get_or lhs idx 0 ≡ get_or (take cur buf) idx 0 =
+                      grind only (elements, lengths, inv.1, known.len-cap.ensures.value, hrel.1, hlt) in
+                  let e2 : get_or (take cur buf) idx 0 ≡ get_or (drop (prev_len - cur) (take prev_len buf0)) idx 0 =
+                      ap (λ l. get_or l idx 0) inv.2 in
+                  let e3 : get_or (drop (prev_len - cur) (take prev_len buf0)) idx 0 ≡ get_or rhs idx 0 =
+                      grind only (elements, lengths, known.len-cap.ensures.value, known.len-slen.ensures.value,
+                          known.requires.prev_bound, hrel.0, hrel.1, hrel.2, hlt) in
+                  e1 ∙ e2 ∙ e3
+              | inr hge ↦
+                  let e1 : get_or lhs idx 0 ≡ get_or (take slen (drop cur buf)) (idx - cur) 0 =
+                      grind only (elements, lengths, inv.1, known.len-cap.ensures.value, hrel.1, hge, hb) in
+                  let e2 : get_or (take slen (drop cur buf)) (idx - cur) 0 ≡ get_or (take slen src) (idx - cur) 0 =
+                      ap (λ l. get_or l (idx - cur) 0) hsrc_seg in
+                  let e3 : get_or (take slen src) (idx - cur) 0 ≡ get_or rhs idx 0 =
+                      grind only (elements, lengths, known.len-cap.ensures.value, known.len-slen.ensures.value,
+                          known.requires.prev_bound, hrel.0, hrel.1, hrel.2, hge, hb) in
+                  e1 ∙ e2 ∙ e3
+              ]) in
+    ap (take (cur + slen)) known.end-buf ∙ hext

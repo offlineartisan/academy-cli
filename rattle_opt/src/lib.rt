@@ -1,0 +1,84 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! C ABI bridge for verified `lowleveltv/academy-cli` baseline (`academy_cli_base`)
+//! and optimized (`academy_cli_opt_tail`, `academy_cli_opt_clean`) kernels.
+
+ghost { from native.List use get_or };
+
+// ============================================================================
+// Tail buffer exports (`academy_cli_base` & `academy_cli_opt_tail`)
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn academy_cli_tail_shift_write_base(
+    buf: &mut [u8],
+    src: &[u8],
+    state: &mut [usize],
+)
+    requires cap_pos { 0 < length buf.old }
+    requires state_len { 2 ≤ length state.old }
+    requires prev_bound { get_or state.old 0 0 ≤ length buf.old }
+{
+    let prev_len = state[0];
+    let (new_len, ev) = academy_cli_base::tail_shift_write_base(buf, prev_len, src);
+    let ev_flag: usize = if ev { 1 } else { 0 };
+    state[0] = new_len;
+    state[1] = ev_flag;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn academy_cli_tail_ring_write_opt(
+    buf: &mut [u8],
+    src: &[u8],
+    state: &mut [usize],
+)
+    requires cap_pos { 0 < length buf.old }
+    requires state_len { 3 ≤ length state.old }
+    requires pos_bound { get_or state.old 0 0 < length buf.old }
+    requires filled_bound { get_or state.old 1 0 ≤ length buf.old }
+    requires ring_inv { get_or state.old 1 0 < length buf.old → get_or state.old 0 0 ≡ get_or state.old 1 0 }
+{
+    let pos = state[0];
+    let filled = state[1];
+    let (new_pos, new_filled, ev) =
+        academy_cli_opt_tail::tail_ring_write_opt(buf, pos, filled, src);
+    let ev_flag: usize = if ev { 1 } else { 0 };
+    state[0] = new_pos;
+    state[1] = new_filled;
+    state[2] = ev_flag;
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn academy_cli_tail_ring_read_opt(
+    buf: &[u8],
+    pos: usize,
+    filled: usize,
+    out: &mut [u8],
+) -> usize
+    requires cap_pos { 0 < length buf.now }
+    requires pos_bound { pos < length buf.now }
+    requires filled_bound { filled ≤ length buf.now }
+    requires ring_inv { filled < length buf.now → pos ≡ filled }
+    requires out_cap { filled ≤ length out.old }
+{
+    academy_cli_opt_tail::tail_ring_read_opt(buf, pos, filled, out)
+}
+
+// ============================================================================
+// Terminal escape & CR cleaner exports (`academy_cli_base` & `academy_cli_opt_clean`)
+// ============================================================================
+
+#[unsafe(no_mangle)]
+pub extern "C" fn academy_cli_clean_terminal_base(input: &[u8], out: &mut [u8]) -> usize
+    requires out_cap { length input.now ≤ length out.old }
+{
+    academy_cli_base::clean_terminal_base(input, out)
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn academy_cli_clean_terminal_opt(input: &[u8], out: &mut [u8]) -> usize
+    requires out_cap { length input.now ≤ length out.old }
+{
+    academy_cli_opt_clean::clean_terminal_opt(input, out)
+}

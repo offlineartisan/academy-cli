@@ -1,0 +1,66 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use suc, zero
+from Rattle.academy_cli_base.crate.given use
+    clean_terminal_base-given, match_escape_base-given, tail_shift_write_base-given
+from Rattle.academy_cli_base.specs use
+    clean_from, clean_spec, match_escape_at, scan_csi_inter, scan_csi_param, scan_osc_body
+from RattleGenerated.Prelude use
+    List, [], drop, length, take, ℕ, ◌++◌, ◌+◌, ◌-◌, ◌<◌, ◌≡◌, ◌≤◌
+from native.List use get_or
+
+abbrev pub tail_shift_write_base {𝓁} : tail_shift_write_base-given {𝓁, _}
+tail_shift_write_base = record {
+    copy_full = λ now.
+        (now.k ≤ now.cap)
+        × (length now.buf.old ≡ now.cap)
+        × (take now.k now.buf.old ≡ take now.k (drop now.start now.src.now));
+    copy_full-measure = λ now. now.cap - now.k;
+    shift = λ now.
+        (now.k ≤ now.keep)
+        × (length now.buf.old ≡ now.cap)
+        × (take now.k now.buf.old ≡ take now.k (drop now.over now.args.buf.old))
+        × ((j : ℕ) → now.over + now.k ≤ j → j < now.cap → get_or now.buf.old j 0 ≡ get_or now.args.buf.old j 0);
+    shift-measure = λ now. now.keep - now.k;
+    append = λ now.
+        (now.j ≤ now.slen)
+        × (length now.buf.old ≡ length now.args.buf.old)
+        × (take now.cur now.buf.old ≡ drop (now.args.prev_len - now.cur) (take now.args.prev_len now.args.buf.old))
+        × (take now.j (drop now.cur now.buf.old) ≡ take now.j now.src.now);
+    append-measure = λ now. now.slen - now.j;
+}
+
+abbrev pub match_escape_base {𝓁} : match_escape_base-given {𝓁, _}
+match_escape_base = record {
+    csi_param = λ now.
+        (now.args.i + 2 ≤ now.j)
+        × (now.j ≤ now.n)
+        × (scan_csi_param now.input.now now.j (now.n - now.j)
+           ≡ scan_csi_param now.input.now (now.args.i + 2) (now.n - (now.args.i + 2)));
+    csi_param-measure = λ now. now.n - now.j;
+    csi_inter = λ now.
+        (now.args.i + 2 ≤ now.j)
+        × (now.j ≤ now.n)
+        × (scan_csi_inter now.input.now now.j (now.n - now.j)
+           ≡ scan_csi_inter now.input.now
+               (scan_csi_param now.input.now (now.args.i + 2) (now.n - (now.args.i + 2)))
+               (now.n - scan_csi_param now.input.now (now.args.i + 2) (now.n - (now.args.i + 2))));
+    csi_inter-measure = λ now. now.n - now.j;
+    osc_body = λ now.
+        (now.args.i + 2 ≤ now.j)
+        × (now.j ≤ now.n)
+        × (scan_osc_body now.input.now now.j (now.n - now.j)
+           ≡ scan_osc_body now.input.now (now.args.i + 2) (now.n - (now.args.i + 2)));
+    osc_body-measure = λ now. now.n - now.j;
+}
+
+abbrev pub clean_terminal_base {𝓁} : clean_terminal_base-given {𝓁, _}
+clean_terminal_base = record {
+    scan = λ now.
+        (now.i ≤ now.n)
+        × (now.w ≤ now.i)
+        × (length now.out.old ≡ length now.args.out.old)
+        × (take now.w now.out.old ++ clean_from now.input.now now.i (now.n - now.i) ≡ clean_spec now.input.now);
+    scan-measure = λ now. now.n - now.i;
+}

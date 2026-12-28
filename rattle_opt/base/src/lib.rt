@@ -1,0 +1,182 @@
+#![targets("x86_64-linux")]
+#![total]
+
+//! Baseline Rattle models for `lowleveltv/academy-cli`:
+//! 1. `tail_shift_write_base`: linear-shift tail buffer (models upstream `runner.go` `tailBuffer.Write`).
+//! 2. `match_escape_base` & `clean_terminal_base`: scalar escape/CR stripper
+//!    (models upstream `transcript.go` `cleanTerminal`).
+
+/// Linear-shift bounded tail write (models upstream `runner.go` `tailBuffer.Write`).
+/// Keeps the last `cap = buf.len()` bytes of `buf[..prev_len] ++ src` in `buf[..new_len]`.
+pub fn tail_shift_write_base(buf: &mut [u8], prev_len: usize, src: &[u8]) -> (usize, bool)
+    requires cap_pos { 0 < length buf.old }
+    requires prev_bound { prev_len ≤ length buf.old }
+    ensures len_eq { length buf.new ≡ length buf.old }
+    ensures out_bound { result.0 ≤ length buf.old }
+    ensures exact { take result.0 buf.new ≡ specs.tail_append (take prev_len buf.old) src.now (length buf.old) }
+    ensures evicted { result.1 ≡ specs.tail_evicted prev_len (length src.now) (length buf.old) }
+{
+    let cap = buf.len();
+    let slen = src.len();
+    if slen >= cap {
+        let start = slen - cap;
+        let mut k = 0;
+        'copy_full: while k < cap {
+            buf[k] = src[start + k];
+            k += 1;
+        }
+        let ev = (prev_len > 0) || (slen > cap);
+        return (cap, ev);
+    }
+
+    let mut cur = prev_len;
+    let mut ev = false;
+    if cur > cap - slen {
+        let over = cur - (cap - slen);
+        let keep = cur - over;
+        let mut k = 0;
+        'shift: while k < keep {
+            buf[k] = buf[over + k];
+            k += 1;
+        }
+        cur = keep;
+        ev = true;
+    }
+
+    let mut j = 0;
+    'append: while j < slen {
+        buf[cur + j] = src[j];
+        j += 1;
+    }
+    (cur + slen, ev)
+}
+
+#[inline(always)]
+fn is_csi_param_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_csi_param b }
+{
+    b >= 0x30 && b <= 0x3f
+}
+
+#[inline(always)]
+fn is_csi_inter_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_csi_inter b }
+{
+    b >= 0x20 && b <= 0x2f
+}
+
+#[inline(always)]
+fn is_csi_final_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_csi_final b }
+{
+    b >= 0x40 && b <= 0x7e
+}
+
+#[inline(always)]
+fn is_esc2_byte(b: u8) -> bool
+    ensures { result ≡ specs.is_esc2 b }
+{
+    (b >= 0x40 && b <= 0x5a) || (b >= 0x5c && b <= 0x5f)
+}
+
+/// Match one leftmost-first terminal escape or carriage return at `input[i..]`.
+/// Returns 0 if `input[i]` should be emitted literally, or `k >= 1` bytes to skip.
+pub fn match_escape_base(input: &[u8], i: usize) -> usize
+    requires in_bounds { i < length input.now }
+    ensures exact { result ≡ specs.match_escape_at input.now i }
+    ensures bound { i + result ≤ length input.now }
+{
+    let n = input.len();
+    let c = input[i];
+    if c == 0x0d {
+        return 1;
+    }
+    if c != 0x1b || i + 1 >= n {
+        return 0;
+    }
+    let next = input[i + 1];
+    if next == 0x5b {
+        let mut j = i + 2;
+        'csi_param: while j < n && is_csi_param_byte(input[j]) {
+            j += 1;
+        }
+        'csi_inter: while j < n && is_csi_inter_byte(input[j]) {
+            j += 1;
+        }
+        if j < n && is_csi_final_byte(input[j]) {
+            return (j + 1) - i;
+        }
+        return 0;
+    }
+    if next == 0x5d {
+        let mut j = i + 2;
+        'osc_body: while j < n && input[j] != 0x07 && input[j] != 0x1b {
+            j += 1;
+        }
+        if j < n && input[j] == 0x07 {
+            return (j + 1) - i;
+        }
+        if j + 1 < n && input[j] == 0x1b && input[j + 1] == 0x5c {
+            return (j + 2) - i;
+        }
+        return 2;
+    }
+    if is_esc2_byte(next) {
+        return 2;
+    }
+    0
+}
+
+/// Baseline scalar terminal escape & CR stripper.
+pub fn clean_terminal_base(input: &[u8], out: &mut [u8]) -> usize
+    requires out_cap { length input.now ≤ length out.old }
+    ensures len_eq { length out.new ≡ length out.old }
+    ensures out_bound { result ≤ length input.now }
+    ensures exact { take result out.new ≡ specs.clean_spec input.now }
+{
+    let n = input.len();
+    let mut i = 0;
+    let mut w = 0;
+    'scan: while i < n {
+        let skip = match_escape_base(input, i);
+        if skip > 0 {
+            i += skip;
+        } else {
+            out[w] = input[i];
+            w += 1;
+            i += 1;
+        }
+    }
+    w
+}
+
+#[test]
+fn test_tail_shift_write_base()
+    panics_only_if { ⊤ }
+{
+    let mut buf = [0u8; 5];
+    let (n1, ev1) = tail_shift_write_base(&mut buf, 0, b"abc");
+    assert_eq!(n1, 3);
+    assert!(!ev1);
+    let (n2, ev2) = tail_shift_write_base(&mut buf, n1, b"de");
+    assert_eq!(n2, 5);
+    assert!(!ev2);
+    let (n3, ev3) = tail_shift_write_base(&mut buf, n2, b"fg");
+    assert_eq!(n3, 5);
+    assert!(ev3);
+    assert_eq!(&buf[0..5], b"cdefg");
+    let (n4, ev4) = tail_shift_write_base(&mut buf, n3, b"0123456789");
+    assert_eq!(n4, 5);
+    assert!(ev4);
+    assert_eq!(&buf[0..5], b"56789");
+}
+
+#[test]
+fn test_clean_terminal_base()
+    panics_only_if { ⊤ }
+{
+    let src = b"\x1b[32mhi\x1b[0m\r\n\x1b]0;title\x07ok\x1b]unterm";
+    let mut out = [0u8; 64];
+    let n = clean_terminal_base(src, &mut out);
+    assert_eq!(&out[0..n], b"hi\nokunterm");
+}

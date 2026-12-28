@@ -1,0 +1,82 @@
+{
+  "tail": {
+    "below_limit": {
+      "len": 11,
+      "truncated": false,
+      "sha256": "b94d27b9934d3e08a52e52d7da7dabfac484efe37a5380ee9088f7ace2efcde9"
+    },
+    "chunked_73B_into_1024": {
+      "len": 1024,
+      "truncated": true,
+      "sha256": "59025e41aace78716535f24d3f3524d245904c64e4d3b3225ee28a7322cd918f"
+    },
+    "empty": {
+      "len": 0,
+      "truncated": false,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "exact_limit": {
+      "len": 10,
+      "truncated": false,
+      "sha256": "84d89877f0d4041efb6bf91a16f0248f2fd573e6af05c19f96bedb9f882f7882"
+    },
+    "one_over_limit": {
+      "len": 10,
+      "truncated": true,
+      "sha256": "2c01c0c91aeb0ccde624289bcfa838df651e602ccbb16d315c8e21dcea5a77b8"
+    },
+    "oversized_then_small": {
+      "len": 16,
+      "truncated": true,
+      "sha256": "81ef25283046ab26500083e3e6cf5eaf83473bae4dea86da7bacde1eb9215f59"
+    },
+    "single_oversized": {
+      "len": 16,
+      "truncated": true,
+      "sha256": "5c5195f950ed7d2e2343cc16d08002f13e30d9d2fc85ec91593908398494abef"
+    },
+    "wrap_multi": {
+      "len": 16,
+      "truncated": true,
+      "sha256": "66475c5a609bb7627b141241e21ca7a834130589f53705b6c3bc5d3e381b18a5"
+    }
+  },
+  "clean": {
+    "adversarial_all256": {
+      "len": 983,
+      "sha256": "68a730294a08484c6d76ece332dde34ecd9f88b448e3f298c1c26436b3b314d4"
+    },
+    "ansi_64KB": {
+      "len": 49798,
+      "sha256": "f863fbcedb5a4b890c4be1ff6349bd769bba3e60bf30ebf3eca3a2f1315aa6bd"
+    },
+    "ansi_nocr_64KB": {
+      "len": 50568,
+      "sha256": "dfffa4dc10774416cb2ed28e721b5b99f68884d67221237bef02d2fa20d63346"
+    },
+    "crlf_64KB": {
+      "len": 61896,
+      "sha256": "e7ae17baac0e574716f72e75e49b14d0d58ed4d1b47548a2307ccc94b2a5117b"
+    },
+    "empty": {
+      "len": 0,
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    "plain_64KB": {
+      "len": 65536,
+      "sha256": "1f8745f0d2d1387ec1af2211a3cf417b2e9e885e853472649c1d979d0e9370e3"
+    },
+    "trailing_esc": {
+      "len": 4,
+      "sha256": "a0854924ad1f45c0c9115a9b0168f6a374ae11af2aa90a43b33c5f330b38c138"
+    },
+    "unterminated_osc_csi": {
+      "len": 8,
+      "sha256": "f56f69022226565aef3ba74db618a6191d46d13329e54e4035060e99b2d63787"
+    },
+    "unterminated_osc_esc": {
+      "len": 6,
+      "sha256": "c0a49160ac1ce20505430ea454951d03328599caee37c7e15d61cb14e49496fd"
+    }
+  }
+}
